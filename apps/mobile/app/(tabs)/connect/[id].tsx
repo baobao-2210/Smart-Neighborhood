@@ -501,13 +501,13 @@ export default function ChatRoomScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: '#2A221D' },
+  safeArea: { flex: 1, backgroundColor: COLORS.surface },
   chatHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.sm + 2,
-    backgroundColor: '#2A221D',
+    backgroundColor: COLORS.surface,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
     gap: SPACING.sm,
@@ -534,7 +534,7 @@ const styles = StyleSheet.create({
     borderRadius: 5,
     backgroundColor: '#22C55E',
     borderWidth: 2,
-    borderColor: '#2A221D',
+    borderColor: COLORS.surface,
   },
   container: { flex: 1, backgroundColor: COLORS.background },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
@@ -598,7 +598,7 @@ const styles = StyleSheet.create({
     borderBottomRightRadius: 4,
   },
   bubbleOther: {
-    backgroundColor: '#2E2520',
+    backgroundColor: COLORS.surfaceAlt,
     borderWidth: 1,
     borderColor: COLORS.border,
     borderBottomLeftRadius: 4,
@@ -636,7 +636,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     paddingHorizontal: SPACING.sm,
     paddingVertical: SPACING.sm,
-    backgroundColor: '#2A221D',
+    backgroundColor: COLORS.surface,
     borderTopWidth: 1,
     borderTopColor: COLORS.border,
     gap: 6,
@@ -713,7 +713,7 @@ const styles = StyleSheet.create({
   },
   switchSheet: {
     maxHeight: '65%',
-    backgroundColor: '#211A16',
+    backgroundColor: COLORS.background,
     borderTopLeftRadius: RADIUS.xl,
     borderTopRightRadius: RADIUS.xl,
     borderTopWidth: 1,

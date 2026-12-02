@@ -5,6 +5,7 @@ import {
   IsIn,
   IsInt,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   Max,
@@ -105,6 +106,10 @@ export class CreatePostDto {
   @IsOptional()
   @IsEnum(ReportVisibility)
   incidentVisibility?: ReportVisibility = ReportVisibility.PUBLIC;
+
+  @IsOptional()
+  @IsObject()
+  aiAnalysis?: Record<string, unknown>;
 }
 
 export class UpdatePostDto {

@@ -9,19 +9,21 @@ export default function FeedLayout() {
         headerStyle: { backgroundColor: COLORS.surface },
         headerTintColor: COLORS.textPrimary,
         headerTitleStyle: { fontWeight: '700' },
+        animation: 'slide_from_right',
       }}
     >
       <Stack.Screen name="index" options={{ headerShown: false }} />
       <Stack.Screen
         name="create"
-        options={{ title: 'Tạo bài viết & Phản ánh' }}
+        options={{ title: 'Tạo bài viết & Phản ánh AI' }}
       />
       <Stack.Screen
         name="report-create"
         options={{ title: 'Gửi phản ánh sự cố' }}
       />
       <Stack.Screen name="post/[id]" options={{ title: 'Chi tiết bài viết' }} />
+      <Stack.Screen name="report/[id]" options={{ title: 'Chi tiết & Tiến trình phản ánh' }} />
+      <Stack.Screen name="notifications" options={{ headerShown: false }} />
     </Stack>
   );
 }
-

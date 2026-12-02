@@ -74,6 +74,42 @@ const NOTIF_META: Record<
     bg: COLORS.warningLight,
     label: 'Cập nhật xử lý',
   },
+  INCIDENT_ASSIGNED: {
+    icon: 'person-add',
+    color: COLORS.primary,
+    bg: COLORS.primaryLight,
+    label: 'Phân công xử lý',
+  },
+  INCIDENT_PROGRESS_UPDATED: {
+    icon: 'construct',
+    color: COLORS.primary,
+    bg: COLORS.primaryLight,
+    label: 'Tiến độ xử lý',
+  },
+  INCIDENT_RESOLVED: {
+    icon: 'checkmark-done-circle',
+    color: COLORS.success,
+    bg: COLORS.successLight,
+    label: 'Đã xử lý xong',
+  },
+  INCIDENT_REOPENED: {
+    icon: 'refresh-circle',
+    color: COLORS.danger,
+    bg: COLORS.dangerLight,
+    label: 'Yêu cầu kiểm tra lại',
+  },
+  INCIDENT_CLOSED: {
+    icon: 'shield-checkmark',
+    color: COLORS.success,
+    bg: COLORS.successLight,
+    label: 'Đã đóng phản ánh',
+  },
+  INCIDENT_OVERDUE: {
+    icon: 'alert-circle',
+    color: COLORS.danger,
+    bg: COLORS.dangerLight,
+    label: 'Cảnh báo quá hạn',
+  },
   ANNOUNCEMENT: {
     icon: 'megaphone',
     color: COLORS.primary,
@@ -252,6 +288,8 @@ export default function NoticeScreen() {
       setTab('ANNOUNCEMENTS');
     } else if (item.type === 'EVENT_CREATED') {
       setTab('EVENTS');
+    } else if (item.type.startsWith('INCIDENT') && item.referenceId) {
+      router.push(`/(tabs)/feed/report/${item.referenceId}` as any);
     } else if (item.type.startsWith('INCIDENT')) {
       router.push('/(tabs)/feed' as any);
     }
@@ -262,6 +300,13 @@ export default function NoticeScreen() {
       {/* Header */}
       <View style={styles.header}>
         <View style={styles.headerLeft}>
+          <TouchableOpacity
+            onPress={() => router.back()}
+            style={{ marginRight: 8, padding: 4 }}
+            hitSlop={8}
+          >
+            <Ionicons name="arrow-back" size={22} color={COLORS.textPrimary} />
+          </TouchableOpacity>
           <View style={styles.headerIconBox}>
             <Ionicons name="notifications" size={18} color={COLORS.primary} />
           </View>
@@ -352,7 +397,9 @@ export default function NoticeScreen() {
             refreshControl={
               <RefreshControl
                 refreshing={refetchingNotifs}
-                onRefresh={refetchNotifs}
+                onRefresh={() => {
+                  void refetchNotifs();
+                }}
                 tintColor={COLORS.primary}
               />
             }
@@ -469,7 +516,9 @@ export default function NoticeScreen() {
               refreshControl={
                 <RefreshControl
                   refreshing={refetchingAnn}
-                  onRefresh={refetchAnn}
+                  onRefresh={() => {
+                    void refetchAnn();
+                  }}
                   tintColor={COLORS.primary}
                 />
               }
@@ -557,7 +606,9 @@ export default function NoticeScreen() {
             refreshControl={
               <RefreshControl
                 refreshing={refetchingEvt}
-                onRefresh={refetchEvt}
+                onRefresh={() => {
+                  void refetchEvt();
+                }}
                 tintColor={COLORS.primary}
               />
             }
@@ -817,7 +868,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.md,
-    backgroundColor: '#2A221D',
+    backgroundColor: COLORS.surface,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
   },
@@ -877,7 +928,7 @@ const styles = StyleSheet.create({
   card: { gap: 4 },
   unreadNotifCard: {
     borderColor: COLORS.primarySoft,
-    backgroundColor: '#2C231D',
+    backgroundColor: COLORS.surfaceAlt,
   },
   notifRow: {
     flexDirection: 'row',

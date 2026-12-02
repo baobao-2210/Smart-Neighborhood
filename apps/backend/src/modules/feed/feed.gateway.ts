@@ -45,6 +45,12 @@ export class FeedGateway implements OnGatewayConnection {
       ) {
         await client.join(`officers:${payload.neighborhoodId}`);
       }
+      if (
+        payload.role === UserRole.SUPER_ADMIN ||
+        payload.role === UserRole.LEADER
+      ) {
+        await client.join(`leaders:${payload.neighborhoodId}`);
+      }
     } catch {
       client.disconnect();
     }
@@ -54,13 +60,20 @@ export class FeedGateway implements OnGatewayConnection {
     neighborhoodId: string,
     event: string,
     payload: unknown,
-    options?: { isPrivate?: boolean; ownerId?: string },
+    options?: {
+      isPrivate?: boolean;
+      ownerId?: string;
+      assigneeId?: string | null;
+    },
   ) {
     if (!this.server) return;
     if (options?.isPrivate) {
-      this.server.to(`officers:${neighborhoodId}`).emit(event, payload);
+      this.server.to(`leaders:${neighborhoodId}`).emit(event, payload);
       if (options.ownerId) {
         this.server.to(`user:${options.ownerId}`).emit(event, payload);
+      }
+      if (options.assigneeId) {
+        this.server.to(`user:${options.assigneeId}`).emit(event, payload);
       }
       return;
     }

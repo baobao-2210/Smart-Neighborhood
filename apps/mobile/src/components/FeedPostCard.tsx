@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
+  Animated,
   View,
   StyleSheet,
   Image,
@@ -16,10 +17,25 @@ import { Avatar } from './Avatar';
 import { Badge } from './Badge';
 import { formatRelativeTimeVi, getRoleLabel } from '@/utils/date';
 import { isLeaderRole, useAuthStore } from '@/store/useAuthStore';
+import { resolveMediaUrl } from '@/services/apiClient';
+
+const INCIDENT_STATUS_VI: Record<string, { label: string; tone: 'primary' | 'warning' | 'success' | 'danger' | 'neutral' }> = {
+  NEW: { label: 'Mới gửi', tone: 'warning' },
+  PENDING: { label: 'Chờ tiếp nhận', tone: 'warning' },
+  ACCEPTED: { label: 'Đã tiếp nhận', tone: 'primary' },
+  ASSIGNED: { label: 'Đã phân công', tone: 'primary' },
+  IN_PROGRESS: { label: 'Đang xử lý', tone: 'primary' },
+  WAITING_EXTERNAL: { label: 'Chờ đơn vị ngoài', tone: 'warning' },
+  RESOLVED: { label: 'Đã xử lý xong', tone: 'success' },
+  REOPENED: { label: 'Kiểm tra lại', tone: 'danger' },
+  REJECTED: { label: 'Từ chối', tone: 'danger' },
+  CLOSED: { label: 'Đã đóng', tone: 'success' },
+};
 
 interface FeedPostCardProps {
   post: PostItem;
   onPressDetail?: () => void;
+  onPressIncident?: () => void;
   onReact: (type: ReactionType) => void;
   onMessageAuthor?: () => void;
   onTogglePin?: () => void;
@@ -39,6 +55,7 @@ const PRIMARY_REACTION = {
 export function FeedPostCard({
   post,
   onPressDetail,
+  onPressIncident,
   onReact,
   onMessageAuthor,
   onTogglePin,
@@ -50,6 +67,33 @@ export function FeedPostCard({
   const currentUser = useAuthStore((s) => s.user);
   const canLead = isLeaderRole(currentUser?.role);
   const canDelete = canLead || post.authorId === currentUser?.id;
+
+  const fadeAnim = useRef(new Animated.Value(0)).current;
+  const slideAnim = useRef(new Animated.Value(12)).current;
+  const heartScale = useRef(new Animated.Value(1)).current;
+
+  const handleReactPress = () => {
+    Animated.sequence([
+      Animated.spring(heartScale, { toValue: 1.35, useNativeDriver: true, speed: 45 }),
+      Animated.spring(heartScale, { toValue: 1, useNativeDriver: true, speed: 30 }),
+    ]).start();
+    onReact('LIKE');
+  };
+
+  useEffect(() => {
+    Animated.parallel([
+      Animated.timing(fadeAnim, {
+        toValue: 1,
+        duration: 240,
+        useNativeDriver: true,
+      }),
+      Animated.timing(slideAnim, {
+        toValue: 0,
+        duration: 240,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [fadeAnim, slideAnim]);
 
   const handleMoreActions = () => {
     const options: {
@@ -93,7 +137,8 @@ export function FeedPostCard({
   };
 
   return (
-    <AppCard style={styles.card}>
+    <Animated.View style={{ opacity: fadeAnim, transform: [{ translateY: slideAnim }] }}>
+      <AppCard style={styles.card}>
       {post.isPinned && (
         <View style={styles.pinnedRow}>
           <Ionicons name="pin" size={14} color={COLORS.primary} />
@@ -125,8 +170,8 @@ export function FeedPostCard({
             )}
             {post.incidentReport && (
               <Badge
-                label={`${post.incidentReport.code || 'Sự cố'} • ${post.incidentReport.status}`}
-                tone="danger"
+                label={`${post.incidentReport.code || 'Sự cố'} • ${INCIDENT_STATUS_VI[post.incidentReport.status]?.label || post.incidentReport.status}`}
+                tone={INCIDENT_STATUS_VI[post.incidentReport.status]?.tone || 'danger'}
                 style={styles.officialBadge}
               />
             )}
@@ -194,7 +239,7 @@ export function FeedPostCard({
               disabled={!onPressDetail}
             >
               <Image
-                source={{ uri: m.url }}
+                source={{ uri: resolveMediaUrl(m.url) }}
                 style={[
                   styles.mediaImage,
                   post.media.length === 1 ? styles.singleImage : styles.multiImage,
@@ -203,6 +248,31 @@ export function FeedPostCard({
             </TouchableOpacity>
           ))}
         </ScrollView>
+      )}
+
+      {post.incidentReport && (
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={onPressIncident || onPressDetail}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            backgroundColor: COLORS.surfaceAlt,
+            paddingHorizontal: SPACING.md,
+            paddingVertical: 9,
+            borderRadius: RADIUS.md,
+          }}
+        >
+          <AppText variant="caption" color={COLORS.textSecondary}>
+            {post.incidentReport.assignedTo
+              ? `Phụ trách: ${post.incidentReport.assignedTo.fullName}`
+              : 'Chưa phân công cán bộ xử lý'}
+          </AppText>
+          <AppText variant="caption" semibold color={COLORS.primary}>
+            Theo dõi tiến trình →
+          </AppText>
+        </TouchableOpacity>
       )}
 
       {/* Stats */}
@@ -226,14 +296,22 @@ export function FeedPostCard({
               post.userReaction === 'LIKE' ? 'LIKE' : 'HEART';
             return (
               <TouchableOpacity
-                onPress={() => onReact(reactionToToggle)}
+                onPress={() => {
+                  Animated.sequence([
+                    Animated.spring(heartScale, { toValue: 1.35, useNativeDriver: true, speed: 45 }),
+                    Animated.spring(heartScale, { toValue: 1, useNativeDriver: true, speed: 30 }),
+                  ]).start();
+                  onReact(reactionToToggle);
+                }}
                 style={[styles.actionBtn, active && styles.actionBtnActive]}
               >
-                <Ionicons
-                  name={active ? PRIMARY_REACTION.icon : (`${PRIMARY_REACTION.icon}-outline` as any)}
-                  size={16}
-                  color={active ? PRIMARY_REACTION.color : COLORS.textSecondary}
-                />
+                <Animated.View style={{ transform: [{ scale: heartScale }] }}>
+                  <Ionicons
+                    name={active ? PRIMARY_REACTION.icon : (`${PRIMARY_REACTION.icon}-outline` as any)}
+                    size={16}
+                    color={active ? PRIMARY_REACTION.color : COLORS.textSecondary}
+                  />
+                </Animated.View>
                 <AppText
                   variant="caption"
                   semibold={active}
@@ -274,7 +352,8 @@ export function FeedPostCard({
           </TouchableOpacity>
         )}
       </View>
-    </AppCard>
+      </AppCard>
+    </Animated.View>
   );
 }
 

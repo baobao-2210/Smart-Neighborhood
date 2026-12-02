@@ -6,6 +6,8 @@ import {
 } from '@nestjs/common';
 import {
   AttachmentEntityType,
+  IncidentEvidenceKind,
+  IncidentHistoryKind,
   PostCategory,
   PostType,
   PostVisibility,
@@ -51,7 +53,16 @@ export class FeedService {
       deletedAt: null,
     };
 
-    if (!this.isOfficer(user.role)) {
+    if (this.isLeader(user.role)) {
+      // LEADER / SUPER_ADMIN thấy tất cả bài trong tổ
+    } else if (user.role === UserRole.STAFF) {
+      where.OR = [
+        { visibility: PostVisibility.PUBLIC },
+        { authorId: user.userId },
+        { incidentReport: { is: { assignedToId: user.userId } } },
+        { type: PostType.NORMAL, visibility: PostVisibility.OFFICERS_ONLY },
+      ];
+    } else {
       where.OR = [
         { visibility: PostVisibility.PUBLIC },
         { authorId: user.userId },
@@ -107,6 +118,9 @@ export class FeedService {
           },
           incidentReport: {
             include: {
+              acceptedBy: {
+                select: { id: true, fullName: true, staffTitle: true },
+              },
               assignedTo: {
                 select: { id: true, fullName: true, staffTitle: true },
               },
@@ -180,6 +194,9 @@ export class FeedService {
         },
         incidentReport: {
           include: {
+            acceptedBy: {
+              select: { id: true, fullName: true, staffTitle: true },
+            },
             assignedTo: {
               select: { id: true, fullName: true, staffTitle: true },
             },
@@ -187,6 +204,12 @@ export class FeedService {
               orderBy: { createdAt: 'asc' },
               include: {
                 changedBy: { select: { id: true, fullName: true, role: true } },
+              },
+            },
+            evidences: {
+              orderBy: { createdAt: 'asc' },
+              include: {
+                uploader: { select: { id: true, fullName: true, role: true } },
               },
             },
           },
@@ -250,6 +273,16 @@ export class FeedService {
       throw new BadRequestException('Vui lòng chọn danh mục sự cố');
     }
 
+    if (dto.mediaUrls?.length) {
+      for (const url of dto.mediaUrls) {
+        if (!url.startsWith('/uploads/') && !/^https?:\/\//i.test(url)) {
+          throw new BadRequestException(
+            'Đường dẫn ảnh không hợp lệ. Vui lòng tải ảnh lên máy chủ trước khi đăng.',
+          );
+        }
+      }
+    }
+
     const isPrivateIncident =
       postType === PostType.INCIDENT &&
       dto.incidentVisibility === ReportVisibility.PRIVATE;
@@ -259,6 +292,11 @@ export class FeedService {
       : officer
         ? (dto.visibility ?? PostVisibility.PUBLIC)
         : PostVisibility.PUBLIC;
+
+    // Cư dân không thể ép mức độ khẩn cấp qua AI/client; Tổ trưởng sẽ điều chỉnh khi tiếp nhận
+    const effectivePriority = leader
+      ? (dto.incidentPriority ?? ReportPriority.NORMAL)
+      : ReportPriority.NORMAL;
 
     const result = await this.prisma.$transaction(async (tx) => {
       const post = await tx.post.create({
@@ -300,10 +338,27 @@ export class FeedService {
       });
 
       let incidentReport: any = null;
+      let createdNotifs: Array<{ userId: string; notif: any }> = [];
       if (postType === PostType.INCIDENT) {
-        const year = new Date().getFullYear();
-        const suffix = Math.floor(1000 + Math.random() * 9000);
-        const code = `PA-${year}-${suffix}`;
+        const code = await this.generateIncidentCode(tx);
+        const category = dto.incidentCategory ?? ReportCategory.OTHER;
+        const slaConfig = await tx.incidentSlaConfig.findFirst({
+          where: {
+            neighborhoodId: user.neighborhoodId,
+            isActive: true,
+            OR: [
+              { category, priority: effectivePriority },
+              { category, priority: null },
+              { category: null, priority: effectivePriority },
+              { category: null, priority: null },
+            ],
+          },
+          orderBy: [{ category: 'asc' }, { priority: 'asc' }],
+        });
+        const now = new Date();
+        const nextDueAt = slaConfig?.acceptHours
+          ? new Date(now.getTime() + slaConfig.acceptHours * 3600 * 1000)
+          : null;
 
         incidentReport = await tx.report.create({
           data: {
@@ -311,8 +366,8 @@ export class FeedService {
             postId: post.id,
             neighborhoodId: user.neighborhoodId,
             reporterId: user.userId,
-            category: dto.incidentCategory ?? ReportCategory.OTHER,
-            priority: dto.incidentPriority ?? ReportPriority.NORMAL,
+            category,
+            priority: effectivePriority,
             visibility: dto.incidentVisibility ?? ReportVisibility.PUBLIC,
             title: dto.title?.trim() || dto.content.trim().slice(0, 120),
             description: dto.content.trim(),
@@ -320,8 +375,15 @@ export class FeedService {
             latitude: dto.latitude ?? null,
             longitude: dto.longitude ?? null,
             addressText: dto.locationName?.trim() || null,
+            lastActivityAt: now,
+            nextDueAt,
+            nextDueType: nextDueAt ? 'ACCEPT' : null,
+            aiAnalysis: (dto.aiAnalysis as any) ?? undefined,
           },
           include: {
+            acceptedBy: {
+              select: { id: true, fullName: true, staffTitle: true },
+            },
             assignedTo: {
               select: { id: true, fullName: true, staffTitle: true },
             },
@@ -332,33 +394,48 @@ export class FeedService {
           data: {
             reportId: incidentReport.id,
             changedById: user.userId,
+            kind: IncidentHistoryKind.STATUS,
             fromStatus: ReportStatus.NEW,
             toStatus: ReportStatus.NEW,
             note: 'Cư dân gửi phản ánh sự cố mới',
+            attachmentUrls: dto.mediaUrls ?? [],
           },
         });
 
-        // Notify neighborhood officers
-        const officers = await tx.user.findMany({
+        if (dto.mediaUrls?.length) {
+          await tx.reportEvidence.createMany({
+            data: dto.mediaUrls.map((url) => ({
+              reportId: incidentReport.id,
+              uploaderId: user.userId,
+              kind: IncidentEvidenceKind.INITIAL,
+              url,
+              note: 'Ảnh hiện trường ban đầu',
+            })),
+          });
+        }
+
+        // Chỉ thông báo Tổ trưởng / Quản trị viên để tiếp nhận & phân công
+        const leaders = await tx.user.findMany({
           where: {
             neighborhoodId: user.neighborhoodId,
-            role: { in: [UserRole.LEADER, UserRole.STAFF, UserRole.SUPER_ADMIN] },
+            role: { in: [UserRole.LEADER, UserRole.SUPER_ADMIN] },
             status: 'ACTIVE',
             id: { not: user.userId },
           },
           select: { id: true },
         });
 
-        if (officers.length > 0) {
-          await tx.notification.createMany({
-            data: officers.map((off) => ({
-              userId: off.id,
+        for (const ldr of leaders) {
+          const notif = await tx.notification.create({
+            data: {
+              userId: ldr.id,
               type: 'INCIDENT_CREATED',
               title: `Phản ánh mới [${code}]`,
               body: incidentReport.title,
               referenceId: incidentReport.id,
-            })),
+            },
           });
+          createdNotifs.push({ userId: ldr.id, notif });
         }
       }
 
@@ -381,7 +458,7 @@ export class FeedService {
           })
         : [];
 
-      return { post: { ...post, incidentReport }, attachments };
+      return { post: { ...post, incidentReport }, attachments, createdNotifs };
     });
 
     const formatted = this.formatPost(result.post, result.attachments, user);
@@ -400,6 +477,9 @@ export class FeedService {
         result.post.incidentReport,
         { isPrivate: isPrivateIncident, ownerId: user.userId },
       );
+      for (const item of result.createdNotifs) {
+        this.feedGateway.emitToUser(item.userId, 'notification.new', item.notif);
+      }
     }
 
     return formatted;
@@ -696,17 +776,40 @@ export class FeedService {
     return post;
   }
 
-  private assertCanViewPost(post: { visibility: string; authorId: string }, user: RequestUserContext) {
+  private assertCanViewPost(
+    post: {
+      visibility: string;
+      authorId: string;
+      incidentReport?: { assignedToId?: string | null } | null;
+    },
+    user: RequestUserContext,
+  ) {
     if (post.visibility === PostVisibility.OFFICERS_ONLY && !this.isOfficer(user.role)) {
       throw new ForbiddenException('Bạn không có quyền xem bài viết nội bộ này');
     }
-    if (
-      post.visibility === PostVisibility.PRIVATE &&
-      post.authorId !== user.userId &&
-      !this.isOfficer(user.role)
-    ) {
-      throw new ForbiddenException('Bạn không có quyền xem bài viết riêng tư này');
+    if (post.visibility === PostVisibility.PRIVATE) {
+      const canSeePrivate =
+        post.authorId === user.userId ||
+        this.isLeader(user.role) ||
+        (user.role === UserRole.STAFF &&
+          post.incidentReport?.assignedToId === user.userId);
+      if (!canSeePrivate) {
+        throw new ForbiddenException('Bạn không có quyền xem bài viết riêng tư này');
+      }
     }
+  }
+
+  private async generateIncidentCode(tx: any): Promise<string> {
+    const year = new Date().getFullYear();
+    const prefix = `SC-${year}-`;
+    const latest = await tx.report.findFirst({
+      where: { code: { startsWith: prefix } },
+      orderBy: { code: 'desc' },
+      select: { code: true },
+    });
+    const lastSeq = latest?.code ? parseInt(latest.code.replace(prefix, ''), 10) : 0;
+    const nextSeq = Number.isFinite(lastSeq) ? lastSeq + 1 : 1;
+    return `${prefix}${String(nextSeq).padStart(5, '0')}`;
   }
 
   private formatPost(post: any, attachments: any[], user: RequestUserContext) {
@@ -795,15 +898,16 @@ export class FeedService {
     if (geminiKey) {
       const sysPrompt = hasImage
         ? `Bạn là Trợ lý AI phân tích ảnh hiện trường cho Tổ dân phố thông minh Việt Nam. Hãy quan sát RẤT KỸ từng chi tiết trong bức ảnh người dân vừa chụp${raw ? ` (ghi chú thêm: "${raw}")` : ''}. Địa điểm: "${loc}".
-Hãy mô tả sát thực tế những gì thấy trong ảnh (vật thể, tình trạng hư hỏng/rác/ngập/chướng ngại, mức độ nguy hiểm cho người đi bộ/xe cộ, bối cảnh xung quanh) và trả về JSON thuần (không markdown) gồm:
+Hãy mô tả sát thực tế những gì thấy trong ảnh (vật thể, tình trạng hư hỏng/rác/ngập/chướng ngại, mức độ nguy hiểm cho người đi bộ/xe cộ, bối cảnh xung quanh), chỉ ra các vấn đề cần xử lý và trả về JSON thuần (không markdown) gồm:
 - detectedIssues: mảng 3-4 vấn đề CỤ THỂ nhìn thấy trực tiếp trong ảnh (bằng tiếng Việt rõ ràng)
+- actionItems: mảng 3-4 đầu việc CẦN XỬ LÝ / phương án khắc phục cụ thể cho các vấn đề trong ảnh (ngắn gọn, hành động rõ ràng)
 - suggestedTitle: tiêu đề ngắn <= 80 ký tự sát với ảnh
-- suggestedContent: nội dung phản ánh hoặc bài viết lịch sự, rõ ràng <= 350 ký tự dựa trên đúng hình ảnh
-- guidanceText: hướng dẫn ngắn 1-2 câu chỉ ra điểm cần lưu ý thêm khi gửi phản ánh này
-- missingInfoChecklist: mảng 2-3 thông tin ảnh chưa thể hiện rõ (VD: số nhà cụ thể, thời gian phát hiện, kích thước ước lượng)
+- suggestedContent: nội dung phản ánh kèm đề xuất xử lý lịch sự, rõ ràng <= 450 ký tự dựa trên đúng hình ảnh
+- guidanceText: lưu ý ngắn 1 câu
+- missingInfoChecklist: mảng rỗng []
 - recommendedCategory: một trong INFRASTRUCTURE|LIGHTING|SANITATION|SECURITY|OTHER
 - recommendedPriority: một trong NORMAL|HIGH|URGENT`
-        : `Bạn là Trợ lý AI của ứng dụng Tổ dân phố thông minh Việt Nam. Người dân hỏi hoặc mô tả ngắn: "${raw}". Địa điểm hiện tại: "${loc}". Đã có ảnh: ${dto.hasPhoto ? 'Có' : 'Chưa'}. Hãy trả về JSON thuần (không markdown) gồm: detectedIssues (mảng rỗng []), suggestedTitle (tiêu đề ngắn <= 80 ký tự), suggestedContent (nội dung bài viết/phản ánh lịch sự, rõ ràng <= 350 ký tự), guidanceText (hướng dẫn ngắn gọn 1-2 câu), missingInfoChecklist (mảng 3 gợi ý thông tin nên bổ sung), recommendedCategory (INFRASTRUCTURE|LIGHTING|SANITATION|SECURITY|OTHER), recommendedPriority (NORMAL|HIGH|URGENT).`;
+        : `Bạn là Trợ lý AI của ứng dụng Tổ dân phố thông minh Việt Nam. Người dân hỏi hoặc mô tả ngắn: "${raw}". Địa điểm hiện tại: "${loc}". Đã có ảnh: ${dto.hasPhoto ? 'Có' : 'Chưa'}. Hãy trả về JSON thuần (không markdown) gồm: detectedIssues (mảng rỗng []), actionItems (mảng 2-3 việc cần xử lý), suggestedTitle (tiêu đề ngắn <= 80 ký tự), suggestedContent (nội dung bài viết/phản ánh lịch sự, rõ ràng <= 450 ký tự), guidanceText (hướng dẫn ngắn gọn 1-2 câu), missingInfoChecklist (mảng rỗng []), recommendedCategory (INFRASTRUCTURE|LIGHTING|SANITATION|SECURITY|OTHER), recommendedPriority (NORMAL|HIGH|URGENT).`;
 
       const parts: any[] = [{ text: sysPrompt }];
       if (hasImage && dto.imageBase64) {
@@ -857,17 +961,19 @@ Hãy mô tả sát thực tế những gì thấy trong ảnh (vật thể, tìn
       return {
         detectedIssues: [
           'Đã ghi nhận ảnh hiện trường đính kèm',
-          'Cần bổ sung mô tả ngắn về tình trạng thực tế trong ảnh',
-          'Xác định mức độ ảnh hưởng đến đi lại hoặc sinh hoạt xung quanh',
+          'Cần kiểm tra thực tế tình trạng hư hỏng hoặc cản trở trong ảnh',
+          'Đánh giá mức độ ảnh hưởng đến đi lại và an toàn khu dân cư',
+        ],
+        actionItems: [
+          'Kiểm tra hiện trường tại vị trí ghi nhận trong ảnh',
+          'Đặt cảnh báo tạm thời nếu có nguy cơ mất an toàn giao thông',
+          'Phối hợp đơn vị phụ trách khắc phục và cập nhật kết quả cho cư dân',
         ],
         suggestedTitle: 'Phản ánh tình trạng hiện trường tại khu dân cư',
         suggestedContent: `Kính gửi Ban điều hành Tổ dân phố, tôi xin gửi hình ảnh hiện trường ghi nhận tại ${loc}. Kính nhờ Ban điều hành kiểm tra thực tế và hỗ trợ xử lý sớm để đảm bảo an toàn, mỹ quan cho bà con trong tổ.`,
         guidanceText:
-          'Bạn hãy bổ sung 1 câu mô tả điều gì đang xảy ra trong ảnh (ví dụ: hỏng hóc, rác thải, đèn tắt...) để cán bộ tiếp nhận xử lý nhanh nhất.',
-        missingInfoChecklist: [
-          ...checklist,
-          'Ghi rõ tình trạng cụ thể trong ảnh đã kéo dài bao lâu',
-        ],
+          'Bạn có thể chỉnh sửa nhanh nội dung bên dưới cho sát thực tế rồi bấm gửi ngay.',
+        missingInfoChecklist: [],
         recommendedCategory: ReportCategory.INFRASTRUCTURE,
         recommendedPriority: ReportPriority.NORMAL,
       };

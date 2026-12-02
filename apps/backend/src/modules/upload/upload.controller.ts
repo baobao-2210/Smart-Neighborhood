@@ -15,8 +15,11 @@ import { existsSync, mkdirSync } from 'fs';
 const UPLOAD_DIR = 'uploads';
 const ALLOWED_MIMES = new Set([
   'image/jpeg',
+  'image/jpg',
   'image/png',
   'image/webp',
+  'image/heic',
+  'image/heif',
   'application/pdf',
 ]);
 
@@ -48,7 +51,7 @@ export class UploadController {
           cb(null, `${randomUUID()}${safeExt}`);
         },
       }),
-      limits: { fileSize: 5 * 1024 * 1024 },
+      limits: { fileSize: 15 * 1024 * 1024 },
       fileFilter: (_req, file, cb) => {
         if (!ALLOWED_MIMES.has(file.mimetype)) {
           return cb(

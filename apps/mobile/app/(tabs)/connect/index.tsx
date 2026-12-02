@@ -459,7 +459,9 @@ export default function ConnectScreen() {
           refreshControl={
             <RefreshControl
               refreshing={isRefetching}
-              onRefresh={refetch}
+              onRefresh={() => {
+                void refetch();
+              }}
               tintColor={COLORS.primary}
             />
           }
@@ -831,7 +833,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.md,
-    backgroundColor: '#2A221D',
+    backgroundColor: COLORS.surface,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
   },
@@ -961,7 +963,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.primary,
   },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  listContent: { paddingBottom: 32 },
+  listContent: { paddingBottom: 120 },
   messengerRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1008,7 +1010,7 @@ const styles = StyleSheet.create({
   drawerPanel: {
     width: '82%',
     maxWidth: 340,
-    backgroundColor: '#211A16',
+    backgroundColor: COLORS.background,
     borderRightWidth: 1,
     borderRightColor: COLORS.border,
   },
@@ -1020,7 +1022,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: SPACING.sm + 2,
     padding: SPACING.md,
-    backgroundColor: '#2A221D',
+    backgroundColor: COLORS.surface,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
   },
@@ -1074,7 +1076,7 @@ const styles = StyleSheet.create({
     borderRadius: 5,
     backgroundColor: '#22C55E',
     borderWidth: 2,
-    borderColor: '#211A16',
+    borderColor: COLORS.background,
   },
 
   contactListContent: { padding: SPACING.lg, gap: SPACING.md },
@@ -1085,7 +1087,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.md,
-    backgroundColor: '#2A221D',
+    backgroundColor: COLORS.surface,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
   },

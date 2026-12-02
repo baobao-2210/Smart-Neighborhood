@@ -86,6 +86,9 @@ enum ReactionType {
 }
 
 enum ReportCategory {
+  ROAD
+  DRAINAGE
+  TREE
   INFRASTRUCTURE
   SANITATION
   SECURITY
@@ -102,9 +105,30 @@ enum ReportStatus {
   NEW
   PENDING
   ACCEPTED
+  ASSIGNED
   IN_PROGRESS
+  WAITING_EXTERNAL
   RESOLVED
+  REOPENED
   REJECTED
+  CLOSED
+}
+
+enum IncidentEvidenceKind {
+  INITIAL
+  PROGRESS
+  RESULT
+  RECHECK
+}
+
+enum IncidentHistoryKind {
+  STATUS
+  ASSIGNMENT
+  PROGRESS
+  EVIDENCE
+  REMINDER
+  CORRECTION
+  CLASSIFICATION
 }
 
 enum PostType {
@@ -194,6 +218,7 @@ model Neighborhood {
   places        CommunityPlace[]
   conversations Conversation[]
   auditLogs     AuditLog[]
+  slaConfigs    IncidentSlaConfig[]
 
   @@map("neighborhoods")
 }
@@ -231,8 +256,12 @@ model User {
   comments         Comment[]
   reactions        Reaction[]
   submittedReports Report[]           @relation("ReportCreator")
+  acceptedReports  Report[]           @relation("ReportAcceptor")
   assignedReports  Report[]           @relation("ReportAssignee")
   reportChanges    ReportStatusHistory[]
+  reportAssignmentsMade ReportAssignment[] @relation("AssignmentCreator")
+  reportAssignmentsRecv ReportAssignment[] @relation("AssignmentAssignee")
+  reportEvidences       ReportEvidence[]
 
   announcements    Announcement[]
   readReceipts     AnnouncementReadReceipt[]
@@ -474,48 +503,119 @@ model Reaction {
 }
 
 model Report {
-  id             String           @id @default(uuid())
-  code           String?          @unique
-  postId         String?          @unique
-  post           Post?            @relation(fields: [postId], references: [id], onDelete: SetNull)
-  neighborhoodId String
-  neighborhood   Neighborhood     @relation(fields: [neighborhoodId], references: [id])
-  reporterId     String
-  reporter       User             @relation("ReportCreator", fields: [reporterId], references: [id])
-  assignedToId   String?
-  assignedTo     User?            @relation("ReportAssignee", fields: [assignedToId], references: [id])
-  category       ReportCategory   @default(OTHER)
-  priority       ReportPriority   @default(NORMAL)
-  visibility     ReportVisibility @default(PUBLIC)
-  title          String
-  description    String
-  status         ReportStatus     @default(NEW)
-  latitude       Float?
-  longitude      Float?
-  addressText    String?
-  deletedAt      DateTime?
-  createdAt      DateTime         @default(now())
-  updatedAt      DateTime         @updatedAt
+  id               String           @id @default(uuid())
+  code             String?          @unique
+  postId           String?          @unique
+  post             Post?            @relation(fields: [postId], references: [id], onDelete: SetNull)
+  neighborhoodId   String
+  neighborhood     Neighborhood     @relation(fields: [neighborhoodId], references: [id])
+  reporterId       String
+  reporter         User             @relation("ReportCreator", fields: [reporterId], references: [id])
+  acceptedById     String?
+  acceptedBy       User?            @relation("ReportAcceptor", fields: [acceptedById], references: [id])
+  assignedToId     String?
+  assignedTo       User?            @relation("ReportAssignee", fields: [assignedToId], references: [id])
+  category         ReportCategory   @default(OTHER)
+  priority         ReportPriority   @default(NORMAL)
+  visibility       ReportVisibility @default(PUBLIC)
+  title            String
+  description      String
+  status           ReportStatus     @default(NEW)
+  latitude         Float?
+  longitude        Float?
+  addressText      String?
+  acceptedAt       DateTime?
+  assignedAt       DateTime?
+  resolvedAt       DateTime?
+  closedAt         DateTime?
+  externalUnit     String?
+  rejectionReason  String?
+  lastActivityAt   DateTime?
+  nextDueAt        DateTime?
+  nextDueType      String?
+  aiAnalysis       Json?
+  residentRating   Int?
+  residentFeedback String?
+  deletedAt        DateTime?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
 
-  statusHistory  ReportStatusHistory[]
+  statusHistory    ReportStatusHistory[]
+  assignments      ReportAssignment[]
+  evidences        ReportEvidence[]
 
   @@index([neighborhoodId, visibility, status, createdAt(sort: Desc)])
+  @@index([neighborhoodId, nextDueAt])
   @@map("reports")
 }
 
 model ReportStatusHistory {
-  id          String       @id @default(uuid())
-  reportId    String
-  report      Report       @relation(fields: [reportId], references: [id], onDelete: Cascade)
-  changedById String
-  changedBy   User         @relation(fields: [changedById], references: [id])
-  fromStatus  ReportStatus
-  toStatus    ReportStatus
-  note        String?
-  createdAt   DateTime     @default(now())
+  id             String              @id @default(uuid())
+  reportId       String
+  report         Report              @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  changedById    String
+  changedBy      User                @relation(fields: [changedById], references: [id])
+  kind           IncidentHistoryKind @default(STATUS)
+  fromStatus     ReportStatus
+  toStatus       ReportStatus
+  note           String?
+  attachmentUrls String[]            @default([])
+  metadata       Json?
+  createdAt      DateTime            @default(now())
 
   @@index([reportId, createdAt])
   @@map("report_status_histories")
+}
+
+model ReportAssignment {
+  id             String    @id @default(uuid())
+  reportId       String
+  report         Report    @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  assigneeId     String
+  assignee       User      @relation("AssignmentAssignee", fields: [assigneeId], references: [id])
+  assignedById   String
+  assignedBy     User      @relation("AssignmentCreator", fields: [assignedById], references: [id])
+  note           String?
+  assignedAt     DateTime  @default(now())
+  acknowledgedAt DateTime?
+  endedAt        DateTime?
+
+  @@index([reportId, assignedAt(sort: Desc)])
+  @@index([assigneeId, endedAt])
+  @@map("report_assignments")
+}
+
+model ReportEvidence {
+  id         String               @id @default(uuid())
+  reportId   String
+  report     Report               @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  uploaderId String
+  uploader   User                 @relation(fields: [uploaderId], references: [id])
+  kind       IncidentEvidenceKind @default(PROGRESS)
+  url        String
+  note       String?
+  createdAt  DateTime             @default(now())
+
+  @@index([reportId, createdAt])
+  @@map("report_evidences")
+}
+
+model IncidentSlaConfig {
+  id                  String          @id @default(uuid())
+  neighborhoodId      String
+  neighborhood        Neighborhood    @relation(fields: [neighborhoodId], references: [id], onDelete: Cascade)
+  category            ReportCategory?
+  priority            ReportPriority?
+  acceptHours         Int?
+  assignHours         Int?
+  progressUpdateHours Int?
+  resolveHours        Int?
+  isActive            Boolean         @default(true)
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+
+  @@index([neighborhoodId, isActive])
+  @@map("incident_sla_configs")
 }
 
 // ==========================================

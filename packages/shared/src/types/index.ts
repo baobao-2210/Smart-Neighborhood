@@ -64,6 +64,9 @@ export enum PostVisibility {
 }
 
 export enum ReportCategory {
+  ROAD = 'ROAD',
+  DRAINAGE = 'DRAINAGE',
+  TREE = 'TREE',
   INFRASTRUCTURE = 'INFRASTRUCTURE',
   SANITATION = 'SANITATION',
   SECURITY = 'SECURITY',
@@ -86,9 +89,30 @@ export enum ReportStatus {
   NEW = 'NEW',
   PENDING = 'PENDING',
   ACCEPTED = 'ACCEPTED',
+  ASSIGNED = 'ASSIGNED',
   IN_PROGRESS = 'IN_PROGRESS',
+  WAITING_EXTERNAL = 'WAITING_EXTERNAL',
   RESOLVED = 'RESOLVED',
+  REOPENED = 'REOPENED',
   REJECTED = 'REJECTED',
+  CLOSED = 'CLOSED',
+}
+
+export enum IncidentEvidenceKind {
+  INITIAL = 'INITIAL',
+  PROGRESS = 'PROGRESS',
+  RESULT = 'RESULT',
+  RECHECK = 'RECHECK',
+}
+
+export enum IncidentHistoryKind {
+  STATUS = 'STATUS',
+  ASSIGNMENT = 'ASSIGNMENT',
+  PROGRESS = 'PROGRESS',
+  EVIDENCE = 'EVIDENCE',
+  REMINDER = 'REMINDER',
+  CORRECTION = 'CORRECTION',
+  CLASSIFICATION = 'CLASSIFICATION',
 }
 
 export enum AnnouncementPriority {

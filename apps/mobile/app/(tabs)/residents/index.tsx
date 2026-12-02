@@ -341,7 +341,9 @@ export default function ResidentsScreen() {
             refreshControl={
               <RefreshControl
                 refreshing={refetchingHH}
-                onRefresh={refetchHH}
+                onRefresh={() => {
+                  void refetchHH();
+                }}
                 tintColor={COLORS.primary}
               />
             }
@@ -391,7 +393,9 @@ export default function ResidentsScreen() {
           refreshControl={
             <RefreshControl
               refreshing={refetchingRes}
-              onRefresh={refetchRes}
+              onRefresh={() => {
+                void refetchRes();
+              }}
               tintColor={COLORS.primary}
             />
           }
@@ -781,7 +785,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.md,
-    backgroundColor: '#2A221D',
+    backgroundColor: COLORS.surface,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
     gap: SPACING.sm,

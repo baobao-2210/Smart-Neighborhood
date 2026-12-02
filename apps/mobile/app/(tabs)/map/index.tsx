@@ -75,7 +75,14 @@ export default function MapScreen() {
       ) : (
         <ScrollView
           contentContainerStyle={styles.content}
-          refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={refetch} />}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefetching}
+              onRefresh={() => {
+                void refetch();
+              }}
+            />
+          }
         >
           <AppText variant="h3" style={styles.sectionTitle}>
             Phản ánh công khai trên địa bàn ({data?.reports?.length ?? 0})

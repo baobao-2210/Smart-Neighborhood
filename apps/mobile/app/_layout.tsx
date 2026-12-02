@@ -74,13 +74,14 @@ export default function RootLayout() {
       <SafeAreaProvider>
         <QueryClientProvider client={queryClient}>
           <AuthHydrator>
-            <StatusBar style="light" />
+            <StatusBar style="dark" />
             <Stack
               screenOptions={{
                 headerStyle: { backgroundColor: COLORS.surface },
                 headerTintColor: COLORS.textPrimary,
                 headerTitleStyle: { fontWeight: '700' },
                 contentStyle: { backgroundColor: COLORS.background },
+                animation: 'slide_from_right',
               }}
             >
               <Stack.Screen name="index" options={{ headerShown: false }} />

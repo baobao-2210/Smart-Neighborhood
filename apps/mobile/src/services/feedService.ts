@@ -49,13 +49,24 @@ export function useFeedRealtime() {
       'incident.accepted',
       'incident.assigned',
       'incident.status_changed',
+      'incident.progress_updated',
       'incident.resolved',
+      'incident.reopened',
+      'incident.closed',
     ];
 
-    events.forEach((evt) => socket.on(evt, invalidateFeed));
+    const onRealtime = () => {
+      invalidateFeed();
+      queryClient.invalidateQueries({ queryKey: ['incident-stats'] });
+      queryClient.invalidateQueries({ queryKey: ['incident-detail'] });
+      queryClient.invalidateQueries({ queryKey: ['incident-leaderboard'] });
+      queryClient.invalidateQueries({ queryKey: ['personal-notifications'] });
+    };
+
+    events.forEach((evt) => socket.on(evt, onRealtime));
 
     return () => {
-      events.forEach((evt) => socket.off(evt, invalidateFeed));
+      events.forEach((evt) => socket.off(evt, onRealtime));
       socket.disconnect();
     };
   }, [isAuthenticated, accessToken, queryClient]);
@@ -87,52 +98,38 @@ export function usePostDetail(id: string) {
   });
 }
 
-async function uploadLocalImages(uris: string[]): Promise<string[]> {
+export async function uploadLocalImages(uris: string[]): Promise<string[]> {
   const uploaded: string[] = [];
-  const token = useAuthStore.getState().accessToken;
 
   for (const uri of uris) {
     if (!uri.startsWith('file://') && !uri.startsWith('content://')) {
       uploaded.push(uri);
       continue;
     }
-    try {
-      const form = new FormData();
-      const filename = uri.split('/').pop() || `photo-${Date.now()}.jpg`;
-      const match = /\.(\w+)$/.exec(filename);
-      const mimeType = match ? `image/${match[1].toLowerCase()}` : 'image/jpeg';
+    const form = new FormData();
+    const filename = uri.split('/').pop() || `photo-${Date.now()}.jpg`;
+    const match = /\.(\w+)$/.exec(filename);
+    const rawMime = match ? `image/${match[1].toLowerCase()}` : 'image/jpeg';
+    const mimeType = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
 
-      form.append('file', {
-        uri,
-        name: filename,
-        type: mimeType === 'image/jpg' ? 'image/jpeg' : mimeType,
-      } as any);
+    form.append('file', {
+      uri,
+      name: filename,
+      type: mimeType,
+    } as any);
 
-      const res = await fetch(`${API_BASE_URL}/api/v1/upload`, {
-        method: 'POST',
-        headers: {
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: form,
-      });
+    const res = await apiClient.post('/api/v1/upload', form, {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+      },
+      timeout: 30000,
+    });
 
-      if (res.ok) {
-        const json = await res.json();
-        const uploadedUrl = json?.data?.url || json?.url;
-        if (uploadedUrl) {
-          const fullUrl = uploadedUrl.startsWith('http')
-            ? uploadedUrl
-            : `${API_BASE_URL}${uploadedUrl}`;
-          uploaded.push(fullUrl);
-          continue;
-        }
-      }
-      // If server upload failed, fallback to uri to avoid blocking post creation
-      uploaded.push(uri);
-    } catch (e) {
-      console.warn('Image upload error, continuing with local URI:', e);
-      uploaded.push(uri);
+    const uploadedUrl = res.data?.data?.url || res.data?.url;
+    if (!uploadedUrl) {
+      throw new Error('Không nhận được đường dẫn ảnh từ máy chủ.');
     }
+    uploaded.push(uploadedUrl);
   }
   return uploaded;
 }
@@ -267,8 +264,75 @@ export function consumePendingInitialPhotos(): string[] {
   return uris;
 }
 
+export interface DetectedIssueOption {
+  tempId: string;
+  category: string;
+  title: string;
+  description: string;
+  confidence: number;
+  suggestedSeverity: 'LOW' | 'MEDIUM' | 'HIGH';
+  needsConfirmation: true;
+}
+
+export interface AnalyzeIncidentImageResult {
+  success: boolean;
+  imageQuality: 'CLEAR' | 'BLURRY' | 'UNCERTAIN';
+  qualityReason?: string;
+  requiresRetake: boolean;
+  detectedIssues: DetectedIssueOption[];
+  additionalQuestions: string[];
+  errorCode?: string;
+  message?: string;
+}
+
+export interface GeneratedIncidentDraft {
+  title: string;
+  content: string;
+  category: string;
+  suggestedSeverity: 'LOW' | 'MEDIUM' | 'HIGH';
+}
+
+export function useAnalyzeIncidentImage() {
+  return useMutation({
+    mutationFn: async (payload: {
+      imageBase64: string;
+      mimeType?: string;
+      userNote?: string;
+    }) => {
+      const res = await apiClient.post('/api/v1/ai/incidents/analyze-image', payload, {
+        timeout: 30000,
+      });
+      return res.data.data as AnalyzeIncidentImageResult;
+    },
+  });
+}
+
+export function useGenerateIncidentDraft() {
+  return useMutation({
+    mutationFn: async (payload: {
+      confirmedIssues: Array<{
+        tempId?: string;
+        category: string;
+        title: string;
+        description: string;
+        confidence?: number;
+        suggestedSeverity?: 'LOW' | 'MEDIUM' | 'HIGH';
+      }>;
+      locationName?: string;
+      userNote?: string;
+      hasPhoto?: boolean;
+    }) => {
+      const res = await apiClient.post('/api/v1/ai/incidents/generate-draft', payload, {
+        timeout: 20000,
+      });
+      return res.data.data as GeneratedIncidentDraft;
+    },
+  });
+}
+
 export interface AiAssistResult {
   detectedIssues?: string[];
+  actionItems?: string[];
   suggestedTitle: string;
   suggestedContent: string;
   guidanceText: string;
@@ -382,20 +446,350 @@ export function useUpdateReportStatus() {
       reportId,
       status,
       note,
+      externalUnit,
+      reason,
     }: {
       reportId: string;
       status: string;
       note?: string;
+      externalUnit?: string;
+      reason?: string;
     }) => {
       const res = await apiClient.patch(`/api/v1/reports/${reportId}/status`, {
         status,
         note,
+        externalUnit,
+        reason,
       });
       return res.data.data;
     },
-    onSuccess: () => {
+    onSuccess: (_, vars) => {
       queryClient.invalidateQueries({ queryKey: FEED_KEYS.reports });
       queryClient.invalidateQueries({ queryKey: FEED_KEYS.all });
+      queryClient.invalidateQueries({ queryKey: ['incident-detail', vars.reportId] });
+      queryClient.invalidateQueries({ queryKey: ['incident-stats'] });
+    },
+  });
+}
+
+export function useReportDetail(id: string) {
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  return useQuery({
+    queryKey: ['incident-detail', id],
+    queryFn: async () => {
+      const res = await apiClient.get(`/api/v1/reports/${id}`);
+      return res.data.data as any;
+    },
+    enabled: Boolean(id) && isAuthenticated,
+  });
+}
+
+export function useReportAssignees(enabled: boolean) {
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  return useQuery({
+    queryKey: ['incident-assignees'],
+    queryFn: async () => {
+      const res = await apiClient.get('/api/v1/reports/assignees');
+      return res.data.data as Array<{
+        id: string;
+        fullName: string;
+        role: string;
+        staffTitle?: string | null;
+      }>;
+    },
+    enabled: enabled && isAuthenticated,
+  });
+}
+
+export function useReportLeaderboard() {
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  return useQuery({
+    queryKey: ['incident-leaderboard'],
+    queryFn: async () => {
+      const res = await apiClient.get('/api/v1/reports/leaderboard');
+      return res.data.data as {
+        weekStart: string;
+        topReportersThisWeek: Array<{
+          rank: number;
+          userId: string;
+          fullName: string;
+          avatarUrl?: string | null;
+          role: string;
+          staffTitle?: string | null;
+          weeklyCount: number;
+          resolvedCount: number;
+        }>;
+        resolvedIncidents: any[];
+      };
+    },
+    enabled: isAuthenticated,
+  });
+}
+
+export function useReportStatistics() {
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  return useQuery({
+    queryKey: ['incident-stats'],
+    queryFn: async () => {
+      const res = await apiClient.get('/api/v1/reports/statistics');
+      return res.data.data as {
+        total: number;
+        acceptedCount: number;
+        inProgressCount: number;
+        waitingExternalCount: number;
+        completedCount: number;
+        overdueCount: number;
+        completionRate: number;
+        avgAcceptHours: number | null;
+        avgResolveHours: number | null;
+        slaConfigured: boolean;
+        byStatus: Record<string, number>;
+      };
+    },
+    enabled: isAuthenticated,
+  });
+}
+
+export function useOverdueReports(enabled: boolean) {
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  return useQuery({
+    queryKey: ['incident-overdue'],
+    queryFn: async () => {
+      const res = await apiClient.get('/api/v1/reports/overdue');
+      return res.data.data as any[];
+    },
+    enabled: enabled && isAuthenticated,
+  });
+}
+
+export function useSlaConfigs(enabled: boolean) {
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  return useQuery({
+    queryKey: ['incident-sla-configs'],
+    queryFn: async () => {
+      const res = await apiClient.get('/api/v1/reports/sla-config');
+      return res.data.data as any[];
+    },
+    enabled: enabled && isAuthenticated,
+  });
+}
+
+export function useUpsertSlaConfig() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (payload: {
+      acceptHours?: number;
+      assignHours?: number;
+      progressUpdateHours?: number;
+      resolveHours?: number;
+    }) => {
+      const res = await apiClient.put('/api/v1/reports/sla-config', payload);
+      return res.data.data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['incident-sla-configs'] });
+      queryClient.invalidateQueries({ queryKey: ['incident-stats'] });
+    },
+  });
+}
+
+export function useAssignReport() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      reportId,
+      assignedToId,
+      note,
+    }: {
+      reportId: string;
+      assignedToId: string;
+      note?: string;
+    }) => {
+      const res = await apiClient.patch(`/api/v1/reports/${reportId}/assign`, {
+        assignedToId,
+        note,
+      });
+      return res.data.data;
+    },
+    onSuccess: (_, vars) => {
+      queryClient.invalidateQueries({ queryKey: FEED_KEYS.reports });
+      queryClient.invalidateQueries({ queryKey: FEED_KEYS.all });
+      queryClient.invalidateQueries({ queryKey: ['incident-detail', vars.reportId] });
+      queryClient.invalidateQueries({ queryKey: ['incident-stats'] });
+    },
+  });
+}
+
+export function useClassifyReport() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      reportId,
+      category,
+      priority,
+      note,
+    }: {
+      reportId: string;
+      category?: string;
+      priority?: string;
+      note?: string;
+    }) => {
+      const res = await apiClient.patch(`/api/v1/reports/${reportId}/classify`, {
+        category,
+        priority,
+        note,
+      });
+      return res.data.data;
+    },
+    onSuccess: (_, vars) => {
+      queryClient.invalidateQueries({ queryKey: ['incident-detail', vars.reportId] });
+      queryClient.invalidateQueries({ queryKey: FEED_KEYS.reports });
+    },
+  });
+}
+
+export function useAcknowledgeReport() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ reportId, note }: { reportId: string; note?: string }) => {
+      const res = await apiClient.post(`/api/v1/reports/${reportId}/acknowledge`, { note });
+      return res.data.data;
+    },
+    onSuccess: (_, vars) => {
+      queryClient.invalidateQueries({ queryKey: ['incident-detail', vars.reportId] });
+      queryClient.invalidateQueries({ queryKey: FEED_KEYS.reports });
+      queryClient.invalidateQueries({ queryKey: ['incident-stats'] });
+    },
+  });
+}
+
+export function useAddReportProgress() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      reportId,
+      note,
+      localImageUris,
+    }: {
+      reportId: string;
+      note: string;
+      localImageUris?: string[];
+    }) => {
+      const attachmentUrls = localImageUris?.length
+        ? await uploadLocalImages(localImageUris)
+        : undefined;
+      const res = await apiClient.post(`/api/v1/reports/${reportId}/progress`, {
+        note,
+        attachmentUrls,
+      });
+      return res.data.data;
+    },
+    onSuccess: (_, vars) => {
+      queryClient.invalidateQueries({ queryKey: ['incident-detail', vars.reportId] });
+      queryClient.invalidateQueries({ queryKey: FEED_KEYS.reports });
+    },
+  });
+}
+
+export function useResolveReport() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      reportId,
+      resultNote,
+      localImageUris,
+      externalUnit,
+    }: {
+      reportId: string;
+      resultNote: string;
+      localImageUris?: string[];
+      externalUnit?: string;
+    }) => {
+      const evidenceUrls = localImageUris?.length
+        ? await uploadLocalImages(localImageUris)
+        : undefined;
+      const res = await apiClient.post(`/api/v1/reports/${reportId}/resolve`, {
+        resultNote,
+        evidenceUrls,
+        externalUnit,
+      });
+      return res.data.data;
+    },
+    onSuccess: (_, vars) => {
+      queryClient.invalidateQueries({ queryKey: ['incident-detail', vars.reportId] });
+      queryClient.invalidateQueries({ queryKey: FEED_KEYS.reports });
+      queryClient.invalidateQueries({ queryKey: FEED_KEYS.all });
+      queryClient.invalidateQueries({ queryKey: ['incident-stats'] });
+    },
+  });
+}
+
+export function useConfirmReportClosure() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      reportId,
+      rating,
+      feedback,
+    }: {
+      reportId: string;
+      rating?: number;
+      feedback?: string;
+    }) => {
+      const res = await apiClient.post(`/api/v1/reports/${reportId}/confirm-closure`, {
+        rating,
+        feedback,
+      });
+      return res.data.data;
+    },
+    onSuccess: (_, vars) => {
+      queryClient.invalidateQueries({ queryKey: ['incident-detail', vars.reportId] });
+      queryClient.invalidateQueries({ queryKey: FEED_KEYS.reports });
+      queryClient.invalidateQueries({ queryKey: FEED_KEYS.all });
+      queryClient.invalidateQueries({ queryKey: ['incident-stats'] });
+    },
+  });
+}
+
+export function useReopenReport() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      reportId,
+      reason,
+      localImageUris,
+    }: {
+      reportId: string;
+      reason: string;
+      localImageUris?: string[];
+    }) => {
+      const evidenceUrls = localImageUris?.length
+        ? await uploadLocalImages(localImageUris)
+        : undefined;
+      const res = await apiClient.post(`/api/v1/reports/${reportId}/reopen`, {
+        reason,
+        evidenceUrls,
+      });
+      return res.data.data;
+    },
+    onSuccess: (_, vars) => {
+      queryClient.invalidateQueries({ queryKey: ['incident-detail', vars.reportId] });
+      queryClient.invalidateQueries({ queryKey: FEED_KEYS.reports });
+      queryClient.invalidateQueries({ queryKey: FEED_KEYS.all });
+      queryClient.invalidateQueries({ queryKey: ['incident-stats'] });
+    },
+  });
+}
+
+export function useAddReportCorrection() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ reportId, note }: { reportId: string; note: string }) => {
+      const res = await apiClient.post(`/api/v1/reports/${reportId}/corrections`, { note });
+      return res.data.data;
+    },
+    onSuccess: (_, vars) => {
+      queryClient.invalidateQueries({ queryKey: ['incident-detail', vars.reportId] });
     },
   });
 }

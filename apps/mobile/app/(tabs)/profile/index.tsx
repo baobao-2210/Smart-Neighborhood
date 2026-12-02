@@ -624,8 +624,8 @@ export default function ProfileScreen() {
         </AppCard>
 
         <TouchableOpacity onPress={handleLogout} style={styles.logoutBtn}>
-          <Ionicons name="log-out-outline" size={18} color="#FECDD3" />
-          <AppText variant="body" semibold color="#FECDD3" style={{ marginLeft: 8 }}>
+          <Ionicons name="log-out-outline" size={18} color={COLORS.danger} />
+          <AppText variant="body" semibold color={COLORS.danger} style={{ marginLeft: 8 }}>
             Đăng xuất tài khoản
           </AppText>
         </TouchableOpacity>
@@ -900,7 +900,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.md,
-    backgroundColor: '#2A221D',
+    backgroundColor: COLORS.surface,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
   },
@@ -921,11 +921,11 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.full,
     backgroundColor: COLORS.warningLight,
     borderWidth: 1,
-    borderColor: '#5C3D12',
+    borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  content: { padding: SPACING.lg, gap: SPACING.md, paddingBottom: 40 },
+  content: { padding: SPACING.lg, gap: SPACING.md, paddingBottom: 120 },
 
   vneidHeroCard: {
     borderRadius: RADIUS.xl,
@@ -1086,7 +1086,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#5B1420',
+    backgroundColor: COLORS.dangerLight,
     borderWidth: 1,
     borderColor: '#9F1239',
     paddingVertical: 13,
@@ -1130,7 +1130,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.md,
-    backgroundColor: '#2A221D',
+    backgroundColor: COLORS.surface,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
   },

@@ -23,6 +23,18 @@ const getDevApiUrl = () => {
 
 export const API_BASE_URL = getDevApiUrl();
 
+export function resolveMediaUrl(url?: string | null): string | undefined {
+  if (!url) return undefined;
+  if (url.startsWith('/')) {
+    return `${API_BASE_URL}${url}`;
+  }
+  const match = /^https?:\/\/[^/]+(\/uploads\/.+)$/i.exec(url);
+  if (match) {
+    return `${API_BASE_URL}${match[1]}`;
+  }
+  return url;
+}
+
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
   timeout: 8000,

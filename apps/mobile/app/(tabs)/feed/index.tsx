@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Animated,
   View,
   StyleSheet,
   FlatList,
@@ -8,28 +9,37 @@ import {
   RefreshControl,
   ActivityIndicator,
   Alert,
-  Linking,
+  Modal,
+  LayoutAnimation,
+  Platform,
+  UIManager,
 } from 'react-native';
+
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import { FeedFilterType, PostItem } from '@todanpho/shared';
 import { COLORS, RADIUS, SPACING } from '@/constants/theme';
-import { AppCard, AppText, Avatar, Badge, EmptyState } from '@/components';
+import { AppButton, AppCard, AppText, Avatar, Badge, EmptyState } from '@/components';
 import { FeedPostCard } from '@/components/FeedPostCard';
 import {
   setPendingInitialPhotos,
   useDeletePost,
   useFeedPosts,
   useFeedRealtime,
+  useReportStatistics,
   useReports,
   useStartDirectChat,
   useTogglePinPost,
   useToggleReaction,
-  useUpdateReportStatus,
+  useUpsertSlaConfig,
 } from '@/services/feedService';
-import { isOfficerRole, useAuthStore } from '@/store/useAuthStore';
+import { isLeaderRole, isOfficerRole, useAuthStore } from '@/store/useAuthStore';
+import { useMyNotifications } from '@/services/noticeService';
 import { formatRelativeTimeVi } from '@/utils/date';
 
 const FILTERS: { key: FeedFilterType | 'REPORTS_ONLY'; label: string }[] = [
@@ -41,11 +51,17 @@ const FILTERS: { key: FeedFilterType | 'REPORTS_ONLY'; label: string }[] = [
   { key: 'PINNED', label: 'Đã ghim' },
 ];
 
-const STATUS_BADGE: Record<string, { label: string; tone: 'warning' | 'primary' | 'success' | 'danger' }> = {
+const STATUS_BADGE: Record<string, { label: string; tone: 'warning' | 'primary' | 'success' | 'danger' | 'neutral' }> = {
+  NEW: { label: 'Mới gửi', tone: 'warning' },
   PENDING: { label: 'Chờ tiếp nhận', tone: 'warning' },
+  ACCEPTED: { label: 'Đã tiếp nhận', tone: 'primary' },
+  ASSIGNED: { label: 'Đã phân công', tone: 'primary' },
   IN_PROGRESS: { label: 'Đang xử lý', tone: 'primary' },
-  RESOLVED: { label: 'Đã giải quyết', tone: 'success' },
+  WAITING_EXTERNAL: { label: 'Chờ đơn vị ngoài', tone: 'warning' },
+  RESOLVED: { label: 'Đã xử lý xong', tone: 'success' },
+  REOPENED: { label: 'Kiểm tra lại', tone: 'danger' },
   REJECTED: { label: 'Từ chối', tone: 'danger' },
+  CLOSED: { label: 'Đã đóng', tone: 'success' },
 };
 
 type UnifiedItem =
@@ -56,19 +72,46 @@ export default function FeedScreen() {
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
   const isOfficer = isOfficerRole(user?.role);
+  const canLead = isLeaderRole(user?.role);
   useFeedRealtime();
 
   const [filter, setFilter] = useState<FeedFilterType | 'REPORTS_ONLY'>('ALL');
   const [search, setSearch] = useState('');
+  const [slaModalOpen, setSlaModalOpen] = useState(false);
+  const [acceptHours, setAcceptHours] = useState('24');
+  const [assignHours, setAssignHours] = useState('24');
+  const [progressHours, setProgressHours] = useState('48');
+  const [resolveHours, setResolveHours] = useState('72');
 
   const apiFilter: FeedFilterType = filter === 'REPORTS_ONLY' ? 'ALL' : filter;
   const { data: posts = [], isLoading, isRefetching, refetch } = useFeedPosts(apiFilter, search);
   const { data: reports = [], isLoading: loadingReports, refetch: refetchReports } = useReports();
+  const { data: stats } = useReportStatistics();
+  const { data: notifData, refetch: refetchNotifs } = useMyNotifications();
+  const unreadCount = notifData?.unreadCount ?? 0;
+
+  const accentAnim = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(accentAnim, { toValue: 1, duration: 2200, useNativeDriver: false }),
+        Animated.timing(accentAnim, { toValue: 2, duration: 2200, useNativeDriver: false }),
+        Animated.timing(accentAnim, { toValue: 0, duration: 2200, useNativeDriver: false }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [accentAnim]);
+
+  const animatedAccentColor = accentAnim.interpolate({
+    inputRange: [0, 1, 2],
+    outputRange: ['#1D4ED8', '#7C3AED', '#059669'],
+  });
 
   const toggleReaction = useToggleReaction();
   const togglePin = useTogglePinPost();
   const deletePost = useDeletePost();
-  const updateReportStatus = useUpdateReportStatus();
+  const upsertSla = useUpsertSlaConfig();
   const startDirectChat = useStartDirectChat();
 
   const handleMessageAuthor = (authorId: string, authorName?: string) => {
@@ -146,36 +189,10 @@ export default function FeedScreen() {
     return postItems;
   }, [posts, reports, filter, search]);
 
-  const handleSOS = () => {
-    Alert.alert(
-      'Hỗ trợ khẩn cấp & Loa phường',
-      'Chọn kênh liên hệ khẩn cấp của Tổ dân phố:',
-      [
-        { text: 'Gọi Công an phường (113)', onPress: () => Linking.openURL('tel:113') },
-        { text: 'Gọi Tổ trưởng', onPress: () => Linking.openURL('tel:0912345678') },
-        { text: 'Nhắn tin Tổ trưởng', onPress: () => router.push('/(tabs)/connect' as any) },
-        { text: 'Đóng', style: 'cancel' },
-      ],
-    );
-  };
-
-  const handleUpdateReport = (reportId: string) => {
-    Alert.alert('Cập nhật trạng thái phản ánh', undefined, [
-      {
-        text: 'Đang xử lý',
-        onPress: () => updateReportStatus.mutate({ reportId, status: 'IN_PROGRESS', note: 'Ban điều hành đang kiểm tra' }),
-      },
-      {
-        text: 'Đã giải quyết',
-        onPress: () => updateReportStatus.mutate({ reportId, status: 'RESOLVED', note: 'Đã xử lý xong' }),
-      },
-      { text: 'Hủy', style: 'cancel' },
-    ]);
-  };
-
   const handleRefreshAll = () => {
     refetch();
     refetchReports();
+    refetchNotifs();
   };
 
   const handleQuickLiveCamera = async () => {
@@ -226,8 +243,74 @@ export default function FeedScreen() {
 
   const renderFacebookHeader = () => (
     <View style={styles.homeHeaderContainer}>
+      {/* 2-column KPI Summary Cards giống thiết kế Stitch */}
+      {stats && (
+        <View style={styles.kpiRow}>
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => router.push('/(tabs)/ranking' as any)}
+            style={styles.kpiTouch}
+          >
+            <AppCard style={styles.kpiCard}>
+              <View style={styles.kpiHeader}>
+                <AppText variant="caption" color={COLORS.textSecondary} numberOfLines={1}>
+                  Đã xử lý
+                </AppText>
+                <View style={[styles.kpiDot, { backgroundColor: COLORS.success }]} />
+              </View>
+              <View style={styles.kpiValueRow}>
+                <AppText variant="h1" color={COLORS.primary} style={{ fontSize: 24 }}>
+                  {stats.completedCount}
+                </AppText>
+                <AppText variant="caption" color={COLORS.success} semibold>
+                  {stats.completionRate}% hoàn tất
+                </AppText>
+              </View>
+            </AppCard>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => {
+              LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+              setFilter('REPORTS_ONLY');
+            }}
+            style={styles.kpiTouch}
+          >
+            <AppCard style={styles.kpiCard}>
+              <View style={styles.kpiHeader}>
+                <AppText variant="caption" color={COLORS.textSecondary} numberOfLines={1}>
+                  Đang theo dõi
+                </AppText>
+                <View style={[styles.kpiDot, { backgroundColor: COLORS.warning }]} />
+              </View>
+              <View style={styles.kpiValueRow}>
+                <AppText variant="h1" color={COLORS.textPrimary} style={{ fontSize: 24 }}>
+                  {stats.inProgressCount + stats.acceptedCount}
+                </AppText>
+                <AppText
+                  variant="caption"
+                  color={stats.overdueCount > 0 ? COLORS.danger : COLORS.warning}
+                  semibold
+                >
+                  {stats.overdueCount > 0 ? `${stats.overdueCount} quá hạn` : 'đúng tiến độ'}
+                </AppText>
+              </View>
+            </AppCard>
+          </TouchableOpacity>
+        </View>
+      )}
+
       {/* Facebook-style Unified Composer Box */}
       <AppCard style={styles.composerCard}>
+        <Animated.View
+          style={{
+            height: 4,
+            borderRadius: 4,
+            backgroundColor: animatedAccentColor,
+            marginBottom: 2,
+          }}
+        />
         {/* Hàng trên: Avatar + Ô nhập bài viết + NÚT CAMERA CHỤP TRỰC TIẾP SÁT BÊN */}
         <View style={styles.composerInputRow}>
           <TouchableOpacity
@@ -259,78 +342,118 @@ export default function FeedScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* Hàng dưới: Các tùy chọn nhanh */}
+        {/* Hàng dưới: 3 nút thao tác thoáng, không bị cắt chữ */}
         <View style={styles.composerActionsRow}>
           <TouchableOpacity
             onPress={handleQuickLiveCamera}
-            style={[styles.composerPill, { borderColor: '#166534', backgroundColor: '#14532D28' }]}
+            style={[styles.composerPill, { borderColor: COLORS.success, backgroundColor: COLORS.successLight }]}
           >
-            <Ionicons name="camera" size={15} color="#22C55E" />
-            <AppText variant="caption" semibold color="#22C55E" style={{ marginLeft: 4 }}>
+            <Ionicons name="camera" size={16} color={COLORS.success} />
+            <AppText variant="caption" semibold color={COLORS.success} numberOfLines={1}>
               Chụp ảnh
             </AppText>
           </TouchableOpacity>
 
           <TouchableOpacity
             onPress={handlePickFromGallery}
-            style={[styles.composerPill, { borderColor: '#134E4A', backgroundColor: COLORS.secondaryLight }]}
+            style={[styles.composerPill, { borderColor: COLORS.primarySoft, backgroundColor: COLORS.primaryLight }]}
           >
-            <Ionicons name="images-outline" size={15} color={COLORS.secondary} />
-            <AppText variant="caption" semibold color={COLORS.secondary} style={{ marginLeft: 4 }}>
+            <Ionicons name="images-outline" size={16} color={COLORS.primary} />
+            <AppText variant="caption" semibold color={COLORS.primary} numberOfLines={1}>
               Thư viện
             </AppText>
           </TouchableOpacity>
 
           <TouchableOpacity
             onPress={() => router.push('/(tabs)/feed/create?mode=REPORT' as any)}
-            style={[styles.composerPill, { borderColor: '#4C1D24', backgroundColor: COLORS.dangerLight }]}
+            style={[styles.composerPill, { borderColor: COLORS.danger, backgroundColor: COLORS.dangerLight }]}
           >
-            <Ionicons name="warning-outline" size={15} color={COLORS.danger} />
-            <AppText variant="caption" semibold color={COLORS.danger} style={{ marginLeft: 4 }}>
+            <Ionicons name="warning-outline" size={16} color={COLORS.danger} />
+            <AppText variant="caption" semibold color={COLORS.danger} numberOfLines={1}>
               Báo sự cố
-            </AppText>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            onPress={() => router.push('/(tabs)/feed/create?openMap=1' as any)}
-            style={[styles.composerPill, { borderColor: COLORS.primarySoft, backgroundColor: COLORS.primaryLight }]}
-          >
-            <Ionicons name="location-outline" size={15} color={COLORS.primary} />
-            <AppText variant="caption" semibold color={COLORS.primary} style={{ marginLeft: 4 }}>
-              Vị trí
             </AppText>
           </TouchableOpacity>
         </View>
       </AppCard>
+
+      {filter === 'REPORTS_ONLY' && stats && (
+        <AppCard style={{ marginTop: SPACING.md, gap: SPACING.sm }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <AppText variant="label" color={COLORS.primary}>
+              Thống kê xử lý minh bạch
+            </AppText>
+            {canLead && (
+              <TouchableOpacity onPress={() => setSlaModalOpen(true)}>
+                <AppText variant="caption" semibold color={COLORS.warning}>
+                  Cấu hình SLA ⚙
+                </AppText>
+              </TouchableOpacity>
+            )}
+          </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            <Badge label={`Tổng: ${stats.total}`} tone="neutral" />
+            <Badge label={`Tiếp nhận: ${stats.acceptedCount}`} tone="primary" />
+            <Badge label={`Đang xử lý: ${stats.inProgressCount}`} tone="primary" />
+            <Badge label={`Chờ đơn vị ngoài: ${stats.waitingExternalCount}`} tone="warning" />
+            <Badge label={`Hoàn thành: ${stats.completedCount} (${stats.completionRate}%)`} tone="success" />
+            <Badge label={`Quá hạn: ${stats.overdueCount}`} tone={stats.overdueCount > 0 ? 'danger' : 'neutral'} />
+          </View>
+          <AppText variant="caption" color={COLORS.textSecondary}>
+            {stats.avgAcceptHours !== null ? `TB tiếp nhận: ${stats.avgAcceptHours}h` : 'TB tiếp nhận: Chưa đủ dữ liệu'}
+            {' • '}
+            {stats.avgResolveHours !== null ? `TB xử lý: ${stats.avgResolveHours}h` : 'TB xử lý: Chưa đủ dữ liệu'}
+            {!stats.slaConfigured ? ' • Chưa cấu hình hạn SLA' : ''}
+          </AppText>
+        </AppCard>
+      )}
     </View>
   );
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      {/* Top Header */}
+      {/* Top Header nổi bật với Logo chuyển màu */}
       <View style={styles.topHeader}>
         <View style={styles.headerLeft}>
-          <View style={styles.brandIconBox}>
-            <Ionicons name="business" size={18} color={COLORS.primary} />
-          </View>
+          <Animated.View
+            style={[
+              styles.brandIconBox,
+              { backgroundColor: animatedAccentColor },
+            ]}
+          >
+            <Ionicons name="business" size={21} color="#FFFFFF" />
+            <View style={styles.brandSparkleDot} />
+          </Animated.View>
           <View style={{ flex: 1 }}>
             <View style={styles.brandTitleRow}>
-              <AppText variant="label" color={COLORS.textPrimary} style={{ fontSize: 13 }}>
+              <AppText variant="label" color={COLORS.textPrimary} bold style={{ fontSize: 14.5, letterSpacing: 0.3 }}>
                 SMART{' '}
               </AppText>
-              <AppText variant="label" color={COLORS.warning} style={{ fontSize: 13 }}>
+              <AppText variant="label" color={COLORS.primary} bold style={{ fontSize: 14.5, letterSpacing: 0.3 }}>
                 NEIGHBORHOOD
               </AppText>
             </View>
-            <AppText variant="caption" color={COLORS.textMuted} numberOfLines={1}>
-              {user?.neighborhoodName || 'Tổ dân phố 12 - P. Dịch Vọng Hậu'}
-            </AppText>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 1 }}>
+              <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: COLORS.success }} />
+              <AppText variant="caption" color={COLORS.textSecondary} numberOfLines={1} style={{ fontSize: 12 }}>
+                {user?.neighborhoodName || 'Tổ dân phố 12 - P. Dịch Vọng Hậu'}
+              </AppText>
+            </View>
           </View>
         </View>
 
         <View style={styles.headerRight}>
-          <TouchableOpacity onPress={handleSOS} style={styles.sosIconBtn}>
-            <Ionicons name="megaphone-outline" size={18} color={COLORS.warning} />
+          <TouchableOpacity
+            onPress={() => router.push('/(tabs)/feed/notifications' as any)}
+            style={styles.sosIconBtn}
+          >
+            <Ionicons name="notifications-outline" size={20} color={COLORS.primary} />
+            {unreadCount > 0 && (
+              <View style={styles.notifBadge}>
+                <AppText variant="label" color="#FFFFFF" style={{ fontSize: 9, lineHeight: 11 }}>
+                  {unreadCount > 99 ? '99+' : unreadCount}
+                </AppText>
+              </View>
+            )}
           </TouchableOpacity>
           <TouchableOpacity onPress={() => router.push('/(tabs)/profile' as any)}>
             <Avatar
@@ -371,13 +494,17 @@ export default function FeedScreen() {
             const active = filter === item.key;
             return (
               <TouchableOpacity
-                onPress={() => setFilter(item.key)}
+                onPress={() => {
+                  LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                  setFilter(item.key);
+                }}
                 style={[styles.chip, active && styles.chipActive]}
               >
                 <AppText
                   variant="caption"
                   semibold={active}
                   color={active ? COLORS.primary : COLORS.textSecondary}
+                  numberOfLines={1}
                 >
                   {item.label}
                 </AppText>
@@ -410,6 +537,11 @@ export default function FeedScreen() {
                 <FeedPostCard
                   post={item.data}
                   onPressDetail={() => router.push(`/(tabs)/feed/post/${item.data.id}` as any)}
+                  onPressIncident={
+                    item.data.incidentReport?.id
+                      ? () => router.push(`/(tabs)/feed/report/${item.data.incidentReport!.id}` as any)
+                      : undefined
+                  }
                   onReact={(type) => toggleReaction.mutate({ postId: item.data.id, type })}
                   onMessageAuthor={() =>
                     handleMessageAuthor(item.data.authorId, item.data.author?.fullName)
@@ -453,16 +585,14 @@ export default function FeedScreen() {
 
                 <View style={styles.reportFooter}>
                   <Badge
-                    label={r.visibility === 'PRIVATE' ? 'Ẩn danh' : 'Công khai'}
-                    tone={r.visibility === 'PRIVATE' ? 'neutral' : 'primary'}
+                    label={r.visibility === 'PRIVATE' ? 'Riêng tư' : 'Công khai'}
+                    tone={r.visibility === 'PRIVATE' ? 'warning' : 'primary'}
                   />
-                  {isOfficer && (
-                    <TouchableOpacity onPress={() => handleUpdateReport(r.id)}>
-                      <AppText variant="caption" semibold color={COLORS.primary}>
-                        Cập nhật trạng thái →
-                      </AppText>
-                    </TouchableOpacity>
-                  )}
+                  <TouchableOpacity onPress={() => router.push(`/(tabs)/feed/report/${r.id}` as any)}>
+                    <AppText variant="caption" semibold color={COLORS.primary}>
+                      Chi tiết & Tiến trình →
+                    </AppText>
+                  </TouchableOpacity>
                 </View>
               </AppCard>
             );
@@ -479,17 +609,49 @@ export default function FeedScreen() {
         />
       )}
 
-      {/* Floating + Đăng bài */}
-      <TouchableOpacity
-        activeOpacity={0.85}
-        onPress={() => router.push('/(tabs)/feed/create')}
-        style={styles.fab}
-      >
-        <Ionicons name="add" size={20} color={COLORS.textInverse} />
-        <AppText variant="label" color={COLORS.textInverse} style={{ marginLeft: 4, fontSize: 13 }}>
-          Đăng bài
-        </AppText>
-      </TouchableOpacity>
+      {/* Modal Cấu hình SLA cho Tổ trưởng */}
+      <Modal visible={slaModalOpen} animationType="slide" presentationStyle="pageSheet">
+        <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.background, padding: SPACING.lg, gap: SPACING.md }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <AppText variant="h2">Cấu hình thời hạn SLA (giờ)</AppText>
+            <TouchableOpacity onPress={() => setSlaModalOpen(false)}>
+              <Ionicons name="close" size={24} color={COLORS.textPrimary} />
+            </TouchableOpacity>
+          </View>
+          <AppText variant="caption" color={COLORS.textSecondary}>
+            Thiết lập số giờ tối đa cho từng giai đoạn xử lý trong tổ dân phố:
+          </AppText>
+          <AppText variant="label">Hạn tiếp nhận (giờ)</AppText>
+          <TextInput style={styles.searchBox} keyboardType="numeric" value={acceptHours} onChangeText={setAcceptHours} />
+          <AppText variant="label">Hạn phân công (giờ)</AppText>
+          <TextInput style={styles.searchBox} keyboardType="numeric" value={assignHours} onChangeText={setAssignHours} />
+          <AppText variant="label">Hạn cập nhật tiến độ (giờ)</AppText>
+          <TextInput style={styles.searchBox} keyboardType="numeric" value={progressHours} onChangeText={setProgressHours} />
+          <AppText variant="label">Hạn xử lý dự kiến (giờ)</AppText>
+          <TextInput style={styles.searchBox} keyboardType="numeric" value={resolveHours} onChangeText={setResolveHours} />
+          <AppButton
+            title="Lưu cấu hình SLA"
+            loading={upsertSla.isPending}
+            onPress={() => {
+              upsertSla.mutate(
+                {
+                  acceptHours: Number(acceptHours) || undefined,
+                  assignHours: Number(assignHours) || undefined,
+                  progressUpdateHours: Number(progressHours) || undefined,
+                  resolveHours: Number(resolveHours) || undefined,
+                },
+                {
+                  onSuccess: () => {
+                    setSlaModalOpen(false);
+                    Alert.alert('Đã lưu', 'Cấu hình SLA đã được cập nhật.');
+                  },
+                },
+              );
+            }}
+            fullWidth
+          />
+        </SafeAreaView>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -500,22 +662,57 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.md,
-    backgroundColor: '#2A221D',
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
+    marginHorizontal: SPACING.md,
+    marginTop: SPACING.xs,
+    marginBottom: 2,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 11,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    borderWidth: 1.5,
+    borderColor: '#DBEAFE',
+    ...Platform.select({
+      ios: {
+        shadowColor: '#1D4ED8',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.1,
+        shadowRadius: 12,
+      },
+      android: {
+        elevation: 5,
+      },
+    }),
   },
   headerLeft: { flexDirection: 'row', alignItems: 'center', flex: 1, gap: SPACING.sm },
   brandIconBox: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: COLORS.primaryLight,
-    borderWidth: 1,
-    borderColor: COLORS.primarySoft,
+    width: 44,
+    height: 44,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
+    position: 'relative',
+    ...Platform.select({
+      ios: {
+        shadowColor: '#1D4ED8',
+        shadowOffset: { width: 0, height: 3 },
+        shadowOpacity: 0.25,
+        shadowRadius: 6,
+      },
+      android: {
+        elevation: 4,
+      },
+    }),
+  },
+  brandSparkleDot: {
+    position: 'absolute',
+    top: -2,
+    right: -2,
+    width: 11,
+    height: 11,
+    borderRadius: 6,
+    backgroundColor: COLORS.accent,
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
   },
   brandTitleRow: { flexDirection: 'row', alignItems: 'center' },
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
@@ -523,11 +720,24 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: COLORS.warningLight,
+    backgroundColor: COLORS.primaryLight,
     borderWidth: 1,
-    borderColor: '#5C3D12',
+    borderColor: COLORS.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
+    position: 'relative',
+  },
+  notifBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 9,
+    backgroundColor: COLORS.danger,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
   },
   filterSection: {
     backgroundColor: COLORS.background,
@@ -547,20 +757,29 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.sm,
   },
   searchInput: { flex: 1, marginLeft: SPACING.sm, fontSize: 13, color: COLORS.textPrimary },
-  chipRow: { paddingHorizontal: SPACING.lg, gap: SPACING.sm },
+  chipRow: { paddingHorizontal: SPACING.lg, gap: SPACING.sm, alignItems: 'center' },
   chip: {
-    paddingHorizontal: SPACING.md,
-    paddingVertical: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
     borderRadius: RADIUS.full,
-    backgroundColor: COLORS.surface,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: '#E2E8F0',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
   },
-  chipActive: { backgroundColor: COLORS.primaryLight, borderColor: COLORS.primary },
-  listContent: { padding: SPACING.lg, paddingBottom: 90 },
+  chipActive: { backgroundColor: COLORS.primaryLight, borderColor: COLORS.primary, borderWidth: 1.5 },
+  listContent: { padding: SPACING.lg, paddingBottom: 120 },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
 
   homeHeaderContainer: { gap: SPACING.md, marginBottom: SPACING.md },
+  kpiRow: { flexDirection: 'row', gap: SPACING.sm },
+  kpiTouch: { flex: 1 },
+  kpiCard: { padding: SPACING.md, gap: 6 },
+  kpiHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  kpiDot: { width: 8, height: 8, borderRadius: 4 },
+  kpiValueRow: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
   broadcastCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -633,12 +852,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 8,
+    gap: 6,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
     borderRadius: RADIUS.md,
     borderWidth: 1,
   },
 
-  reportCard: { marginBottom: SPACING.md, gap: SPACING.xs, borderColor: '#5C262E' },
+  reportCard: { marginBottom: SPACING.md, gap: SPACING.xs, borderColor: COLORS.danger },
   reportTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 },
   reportTitle: { marginBottom: 2 },
   reportLocationRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 4 },

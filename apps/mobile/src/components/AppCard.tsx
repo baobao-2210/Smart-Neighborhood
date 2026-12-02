@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, StyleSheet, ViewProps, ViewStyle } from 'react-native';
+import { View, StyleSheet, ViewProps, ViewStyle, Platform } from 'react-native';
 import { COLORS, RADIUS, SPACING } from '@/constants/theme';
 
 interface AppCardProps extends ViewProps {
@@ -17,13 +17,23 @@ export function AppCard({ padded = true, style, children, ...rest }: AppCardProp
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: COLORS.surface,
-    borderRadius: RADIUS.xl,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: '#E2E8F0',
+    ...Platform.select({
+      ios: {
+        shadowColor: '#0F172A',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.06,
+        shadowRadius: 12,
+      },
+      android: {
+        elevation: 3,
+      },
+    }),
   },
   padded: {
     padding: SPACING.lg,
   },
 });
-

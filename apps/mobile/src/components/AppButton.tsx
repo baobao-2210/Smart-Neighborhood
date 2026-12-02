@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import {
+  Animated,
   TouchableOpacity,
   ActivityIndicator,
   StyleSheet,
@@ -28,9 +29,32 @@ export function AppButton({
   icon,
   fullWidth = false,
   style,
+  onPressIn,
+  onPressOut,
   ...rest
 }: AppButtonProps) {
   const isDisabled = disabled || loading;
+  const scaleAnim = useRef(new Animated.Value(1)).current;
+
+  const handlePressIn = (e: any) => {
+    Animated.spring(scaleAnim, {
+      toValue: 0.97,
+      useNativeDriver: true,
+      speed: 35,
+      bounciness: 4,
+    }).start();
+    onPressIn?.(e);
+  };
+
+  const handlePressOut = (e: any) => {
+    Animated.spring(scaleAnim, {
+      toValue: 1,
+      useNativeDriver: true,
+      speed: 35,
+      bounciness: 6,
+    }).start();
+    onPressOut?.(e);
+  };
 
   const getContainerStyle = (): ViewStyle => {
     switch (variant) {
@@ -63,34 +87,43 @@ export function AppButton({
   };
 
   return (
-    <TouchableOpacity
-      activeOpacity={0.78}
-      disabled={isDisabled}
+    <Animated.View
       style={[
-        styles.base,
-        getContainerStyle(),
         fullWidth && styles.fullWidth,
-        isDisabled && styles.disabled,
-        style,
+        { transform: [{ scale: scaleAnim }] },
       ]}
-      {...rest}
     >
-      {loading ? (
-        <ActivityIndicator size="small" color={getTextColor()} />
-      ) : (
-        <>
-          {icon}
-          <AppText
-            variant="body"
-            semibold
-            color={getTextColor()}
-            style={icon ? styles.textWithIcon : undefined}
-          >
-            {title}
-          </AppText>
-        </>
-      )}
-    </TouchableOpacity>
+      <TouchableOpacity
+        activeOpacity={0.85}
+        disabled={isDisabled}
+        onPressIn={handlePressIn}
+        onPressOut={handlePressOut}
+        style={[
+          styles.base,
+          getContainerStyle(),
+          fullWidth && styles.fullWidth,
+          isDisabled && styles.disabled,
+          style,
+        ]}
+        {...rest}
+      >
+        {loading ? (
+          <ActivityIndicator size="small" color={getTextColor()} />
+        ) : (
+          <>
+            {icon}
+            <AppText
+              variant="body"
+              semibold
+              color={getTextColor()}
+              style={icon ? styles.textWithIcon : undefined}
+            >
+              {title}
+            </AppText>
+          </>
+        )}
+      </TouchableOpacity>
+    </Animated.View>
   );
 }
 
@@ -114,4 +147,3 @@ const styles = StyleSheet.create({
     marginLeft: SPACING.sm,
   },
 });
-

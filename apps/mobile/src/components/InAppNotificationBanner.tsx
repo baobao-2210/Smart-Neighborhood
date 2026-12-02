@@ -106,10 +106,12 @@ export function InAppNotificationBanner() {
     }
     if ((current.type === 'POST_LIKED' || current.type === 'POST_COMMENTED') && current.referenceId) {
       router.push(`/(tabs)/feed/post/${current.referenceId}` as any);
+    } else if (current.type.startsWith('INCIDENT') && current.referenceId) {
+      router.push(`/(tabs)/feed/report/${current.referenceId}` as any);
     } else if (current.type === 'NEW_MESSAGE' && current.referenceId) {
       router.push(`/(tabs)/connect/${current.referenceId}` as any);
     } else {
-      router.push('/(tabs)/notice' as any);
+      router.push('/(tabs)/feed/notifications' as any);
     }
   };
 
@@ -155,7 +157,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.sm,
-    backgroundColor: '#2E2520',
+    backgroundColor: COLORS.surface,
     borderRadius: RADIUS.lg,
     padding: SPACING.md,
     borderWidth: 1,

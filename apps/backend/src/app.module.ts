@@ -17,6 +17,7 @@ import { NotificationModule } from './modules/notification/notification.module';
 import { ResidentsModule } from './modules/residents/residents.module';
 import { MapModule } from './modules/map/map.module';
 import { ConnectModule } from './modules/connect/connect.module';
+import { AiModule } from './modules/ai/ai.module';
 
 @Module({
   imports: [
@@ -41,6 +42,7 @@ import { ConnectModule } from './modules/connect/connect.module';
     ResidentsModule,
     MapModule,
     ConnectModule,
+    AiModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

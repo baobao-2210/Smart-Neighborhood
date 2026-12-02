@@ -55,7 +55,6 @@ export class FeedController {
     return this.feedService.getPostById(id, this.toContext(user));
   }
 
-  @Public()
   @Post('ai-assist')
   aiAssist(@Body() dto: AiAssistDto) {
     return this.feedService.aiAssist(dto);
