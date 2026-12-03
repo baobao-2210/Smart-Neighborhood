@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Image, StyleSheet } from 'react-native';
 import { COLORS } from '@/constants/theme';
+import { resolveMediaUrl } from '@/services/apiClient';
 import { AppText } from './AppText';
 
 interface AvatarProps {
@@ -11,6 +12,13 @@ interface AvatarProps {
 }
 
 export function Avatar({ name, uri, size = 44, isOfficial = false }: AvatarProps) {
+  const resolvedUri = resolveMediaUrl(uri);
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [resolvedUri]);
+
   const initials = name
     .trim()
     .split(/\s+/)
@@ -20,9 +28,10 @@ export function Avatar({ name, uri, size = 44, isOfficial = false }: AvatarProps
 
   return (
     <View style={[styles.wrapper, { width: size, height: size }]}>
-      {uri ? (
+      {resolvedUri && !imgError ? (
         <Image
-          source={{ uri }}
+          source={{ uri: resolvedUri }}
+          onError={() => setImgError(true)}
           style={[styles.image, { width: size, height: size, borderRadius: size / 2 }]}
         />
       ) : (

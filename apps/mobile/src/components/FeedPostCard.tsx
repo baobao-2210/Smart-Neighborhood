@@ -20,16 +20,16 @@ import { isLeaderRole, useAuthStore } from '@/store/useAuthStore';
 import { resolveMediaUrl } from '@/services/apiClient';
 
 const INCIDENT_STATUS_VI: Record<string, { label: string; tone: 'primary' | 'warning' | 'success' | 'danger' | 'neutral' }> = {
-  NEW: { label: 'Mới gửi', tone: 'warning' },
-  PENDING: { label: 'Chờ tiếp nhận', tone: 'warning' },
-  ACCEPTED: { label: 'Đã tiếp nhận', tone: 'primary' },
-  ASSIGNED: { label: 'Đã phân công', tone: 'primary' },
-  IN_PROGRESS: { label: 'Đang xử lý', tone: 'primary' },
-  WAITING_EXTERNAL: { label: 'Chờ đơn vị ngoài', tone: 'warning' },
-  RESOLVED: { label: 'Đã xử lý xong', tone: 'success' },
-  REOPENED: { label: 'Kiểm tra lại', tone: 'danger' },
-  REJECTED: { label: 'Từ chối', tone: 'danger' },
-  CLOSED: { label: 'Đã đóng', tone: 'success' },
+  NEW: { label: 'Bước 1/3: Chờ tiếp nhận', tone: 'warning' },
+  PENDING: { label: 'Bước 1/3: Chờ tiếp nhận', tone: 'warning' },
+  ACCEPTED: { label: 'Bước 2/3: Đang xử lý', tone: 'primary' },
+  ASSIGNED: { label: 'Bước 2/3: Đang xử lý', tone: 'primary' },
+  IN_PROGRESS: { label: 'Bước 2/3: Đang xử lý', tone: 'primary' },
+  WAITING_EXTERNAL: { label: 'Bước 2/3: Chờ đơn vị ngoài', tone: 'warning' },
+  RESOLVED: { label: 'Bước 3/3: Đã xử lý xong', tone: 'success' },
+  REOPENED: { label: 'Bước 2/3: Kiểm tra lại', tone: 'danger' },
+  REJECTED: { label: 'Đã từ chối', tone: 'danger' },
+  CLOSED: { label: 'Bước 3/3: Hoàn tất', tone: 'success' },
 };
 
 interface FeedPostCardProps {
@@ -216,8 +216,8 @@ export function FeedPostCard({
 
       {post.locationName ? (
         <View style={styles.locationRow}>
-          <Ionicons name="location" size={14} color={COLORS.primary} />
-          <AppText variant="caption" semibold color={COLORS.primary} style={{ marginLeft: 4 }}>
+          <Ionicons name="location-outline" size={14} color="#0C4A6E" />
+          <AppText variant="caption" semibold color="#0C4A6E" style={{ marginLeft: 4 }}>
             {post.locationName}
           </AppText>
         </View>
@@ -254,24 +254,23 @@ export function FeedPostCard({
         <TouchableOpacity
           activeOpacity={0.85}
           onPress={onPressIncident || onPressDetail}
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            backgroundColor: COLORS.surfaceAlt,
-            paddingHorizontal: SPACING.md,
-            paddingVertical: 9,
-            borderRadius: RADIUS.md,
-          }}
+          style={styles.incidentFooterBox}
         >
-          <AppText variant="caption" color={COLORS.textSecondary}>
-            {post.incidentReport.assignedTo
-              ? `Phụ trách: ${post.incidentReport.assignedTo.fullName}`
-              : 'Chưa phân công cán bộ xử lý'}
-          </AppText>
-          <AppText variant="caption" semibold color={COLORS.primary}>
-            Theo dõi tiến trình →
-          </AppText>
+          <View style={{ flex: 1 }}>
+            <AppText variant="caption" color={COLORS.textSecondary}>
+              {post.incidentReport.assignedTo ? 'Phụ trách: ' : 'Chưa phân công cán bộ xử lý'}
+              {post.incidentReport.assignedTo ? (
+                <AppText variant="caption" bold color={COLORS.textPrimary}>
+                  {post.incidentReport.assignedTo.fullName}
+                </AppText>
+              ) : null}
+            </AppText>
+          </View>
+          <View style={styles.trackProgressBtn}>
+            <AppText variant="caption" bold color="#FFFFFF" style={{ fontSize: 12 }}>
+              Theo dõi tiến trình →
+            </AppText>
+          </View>
         </TouchableOpacity>
       )}
 
@@ -303,19 +302,23 @@ export function FeedPostCard({
                   ]).start();
                   onReact(reactionToToggle);
                 }}
-                style={[styles.actionBtn, active && styles.actionBtnActive]}
+                style={[
+                  styles.actionBtn,
+                  styles.likeBtnTint,
+                  active && styles.likeBtnActive,
+                ]}
               >
                 <Animated.View style={{ transform: [{ scale: heartScale }] }}>
                   <Ionicons
                     name={active ? PRIMARY_REACTION.icon : (`${PRIMARY_REACTION.icon}-outline` as any)}
                     size={16}
-                    color={active ? PRIMARY_REACTION.color : COLORS.textSecondary}
+                    color="#E11D48"
                   />
                 </Animated.View>
                 <AppText
                   variant="caption"
-                  semibold={active}
-                  color={active ? PRIMARY_REACTION.color : COLORS.textSecondary}
+                  semibold
+                  color="#9F1239"
                   style={styles.actionLabel}
                 >
                   {PRIMARY_REACTION.label}
@@ -325,12 +328,12 @@ export function FeedPostCard({
           })()}
 
           {onMessageAuthor && post.authorId !== currentUser?.id && (
-            <TouchableOpacity onPress={onMessageAuthor} style={styles.actionBtn}>
-              <Ionicons name="paper-plane-outline" size={15} color={COLORS.secondary} />
+            <TouchableOpacity onPress={onMessageAuthor} style={[styles.actionBtn, styles.messageBtnTint]}>
+              <Ionicons name="paper-plane-outline" size={15} color="#15803D" />
               <AppText
                 variant="caption"
                 semibold
-                color={COLORS.secondary}
+                color="#14532D"
                 style={styles.actionLabel}
               >
                 Nhắn tin
@@ -340,11 +343,12 @@ export function FeedPostCard({
         </View>
 
         {onPressDetail && (
-          <TouchableOpacity onPress={onPressDetail} style={styles.actionBtn}>
-            <Ionicons name="chatbubble-outline" size={16} color={COLORS.textSecondary} />
+          <TouchableOpacity onPress={onPressDetail} style={[styles.actionBtn, styles.commentBtnTint]}>
+            <Ionicons name="chatbubble-outline" size={16} color="#0369A1" />
             <AppText
               variant="caption"
-              color={COLORS.textSecondary}
+              semibold
+              color="#0C4A6E"
               style={styles.actionLabel}
             >
               Bình luận
@@ -403,12 +407,31 @@ const styles = StyleSheet.create({
   locationRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.surfaceAlt,
-    paddingHorizontal: SPACING.sm,
-    paddingVertical: 5,
-    borderRadius: RADIUS.sm,
+    backgroundColor: '#E0F2FE',
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 6,
+    borderRadius: RADIUS.full,
     alignSelf: 'flex-start',
     marginBottom: SPACING.md,
+  },
+  incidentFooterBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 10,
+    borderRadius: 14,
+    marginBottom: SPACING.sm,
+  },
+  trackProgressBtn: {
+    backgroundColor: '#0C3B66',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: RADIUS.full,
   },
   mediaScroll: {
     marginBottom: SPACING.md,
@@ -417,7 +440,7 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
   },
   mediaImage: {
-    borderRadius: RADIUS.md,
+    borderRadius: 16,
     backgroundColor: COLORS.surfaceAlt,
   },
   singleImage: {
@@ -451,16 +474,26 @@ const styles = StyleSheet.create({
   actionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: SPACING.sm + 2,
+    paddingHorizontal: 12,
     paddingVertical: 7,
-    borderRadius: RADIUS.md,
-    backgroundColor: COLORS.surfaceAlt,
+    borderRadius: RADIUS.full,
     borderWidth: 1,
-    borderColor: COLORS.border,
   },
-  actionBtnActive: {
-    backgroundColor: COLORS.primaryLight,
-    borderColor: COLORS.primarySoft,
+  likeBtnTint: {
+    backgroundColor: '#FFE4E6',
+    borderColor: '#FECDD3',
+  },
+  likeBtnActive: {
+    backgroundColor: '#FECDD3',
+    borderColor: '#FB7185',
+  },
+  messageBtnTint: {
+    backgroundColor: '#DCFCE7',
+    borderColor: '#BBF7D0',
+  },
+  commentBtnTint: {
+    backgroundColor: '#E0F2FE',
+    borderColor: '#BAE6FD',
   },
   actionLabel: {
     marginLeft: 4,

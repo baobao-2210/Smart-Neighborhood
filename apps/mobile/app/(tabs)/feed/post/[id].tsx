@@ -47,6 +47,11 @@ export default function PostDetailScreen() {
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       <FeedPostCard
         post={post}
+        onPressIncident={
+          post.incidentReport?.id
+            ? () => router.push(`/(tabs)/feed/report/${post.incidentReport!.id}` as any)
+            : undefined
+        }
         onReact={(type) => toggleReaction.mutate({ postId: post.id, type })}
       />
 

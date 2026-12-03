@@ -1,6 +1,6 @@
 export const COLORS = {
   // Modern Civic Indigo & Crisp White Design System
-  primary: '#1D4ED8',       // Rich Royal Blue (tươi, sang và rõ nét)
+  primary: '#2563EB',       // Soft Royal Blue (dịu mắt, tươi và rõ nét)
   primaryLight: '#EFF6FF',  // Whisper Sky Blue tint cho pill/active
   primarySoft: '#BFDBFE',
   primaryDark: '#1E3A8A',

@@ -10,7 +10,14 @@ import {
   TextInput,
   Modal,
   ScrollView,
+  Platform,
+  LayoutAnimation,
+  UIManager,
 } from 'react-native';
+
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -366,13 +373,17 @@ export default function ConnectScreen() {
           return (
             <TouchableOpacity
               key={f.key}
-              onPress={() => setConvFilter(f.key)}
+              onPress={() => {
+                LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                setConvFilter(f.key);
+              }}
               style={[styles.filterChip, active && styles.filterChipActive]}
             >
               <AppText
                 variant="caption"
                 semibold={active}
                 color={active ? COLORS.primary : COLORS.textSecondary}
+                numberOfLines={1}
               >
                 {f.label}
               </AppText>
@@ -393,7 +404,7 @@ export default function ConnectScreen() {
             style={styles.menuBtn}
             activeOpacity={0.8}
           >
-            <Ionicons name="menu" size={22} color={COLORS.textPrimary} />
+            <Ionicons name="menu" size={22} color="#FFFFFF" />
             {chattedPeople.length > 0 && (
               <View style={styles.menuBadgeDot}>
                 <AppText variant="caption" style={styles.menuBadgeText}>
@@ -404,10 +415,10 @@ export default function ConnectScreen() {
           </TouchableOpacity>
 
           <View>
-            <AppText variant="h2" style={{ fontSize: 19 }}>
+            <AppText variant="h2" color="#FFFFFF" style={{ fontSize: 19 }}>
               Đoạn chat
             </AppText>
-            <AppText variant="caption" color={COLORS.textMuted}>
+            <AppText variant="caption" color="#E0F2FE">
               {chattedPeople.length} người đã kết nối • {user?.neighborhoodName || 'Tổ dân phố'}
             </AppText>
           </View>
@@ -422,7 +433,7 @@ export default function ConnectScreen() {
             }}
             style={styles.newChatBtn}
           >
-            <Ionicons name="create-outline" size={20} color={COLORS.primary} />
+            <Ionicons name="create-outline" size={20} color="#FFFFFF" />
           </TouchableOpacity>
         </View>
       </View>
@@ -831,20 +842,35 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.md,
-    backgroundColor: COLORS.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
+    marginHorizontal: SPACING.md,
+    marginTop: SPACING.xs,
+    marginBottom: 2,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 11,
+    backgroundColor: COLORS.primary,
+    borderRadius: 20,
+    borderWidth: 1.5,
+    borderColor: '#3B82F6',
+    ...Platform.select({
+      ios: {
+        shadowColor: '#1E3A8A',
+        shadowOffset: { width: 0, height: 5 },
+        shadowOpacity: 0.25,
+        shadowRadius: 12,
+      },
+      android: {
+        elevation: 6,
+      },
+    }),
   },
   headerLeft: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm + 2, flex: 1 },
   menuBtn: {
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: COLORS.surfaceAlt,
+    backgroundColor: 'rgba(255, 255, 255, 0.18)',
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: 'rgba(255, 255, 255, 0.35)',
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
@@ -856,7 +882,9 @@ const styles = StyleSheet.create({
     minWidth: 16,
     height: 16,
     borderRadius: 8,
-    backgroundColor: COLORS.primary,
+    backgroundColor: '#F59E0B',
+    borderWidth: 1.5,
+    borderColor: COLORS.primary,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 3,
@@ -871,7 +899,9 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: COLORS.primaryLight,
+    backgroundColor: 'rgba(255, 255, 255, 0.18)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.35)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -925,7 +955,7 @@ const styles = StyleSheet.create({
     borderRadius: 25,
     backgroundColor: COLORS.warningLight,
     borderWidth: 1.5,
-    borderColor: '#5C3D12',
+    borderColor: COLORS.warning,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -968,10 +998,25 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.md,
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.sm + 4,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.divider,
+    marginHorizontal: SPACING.lg,
+    marginTop: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.md,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#0F172A',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.05,
+        shadowRadius: 8,
+      },
+      android: {
+        elevation: 2,
+      },
+    }),
   },
   rowAvatarWrap: {
     position: 'relative',

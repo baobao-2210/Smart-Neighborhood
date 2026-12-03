@@ -1,6 +1,7 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   Animated,
+  Platform,
   TouchableOpacity,
   ActivityIndicator,
   StyleSheet,
@@ -35,24 +36,58 @@ export function AppButton({
 }: AppButtonProps) {
   const isDisabled = disabled || loading;
   const scaleAnim = useRef(new Animated.Value(1)).current;
+  const opacityAnim = useRef(new Animated.Value(1)).current;
+  const colorAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (variant !== 'primary' || isDisabled) return;
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(colorAnim, { toValue: 1, duration: 2400, useNativeDriver: false }),
+        Animated.timing(colorAnim, { toValue: 2, duration: 2400, useNativeDriver: false }),
+        Animated.timing(colorAnim, { toValue: 0, duration: 2400, useNativeDriver: false }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [variant, isDisabled, colorAnim]);
+
+  const animatedPrimaryBg = colorAnim.interpolate({
+    inputRange: [0, 1, 2],
+    outputRange: ['#2563EB', '#3B82F6', '#3898EC'],
+  });
 
   const handlePressIn = (e: any) => {
-    Animated.spring(scaleAnim, {
-      toValue: 0.97,
-      useNativeDriver: true,
-      speed: 35,
-      bounciness: 4,
-    }).start();
+    Animated.parallel([
+      Animated.spring(scaleAnim, {
+        toValue: 0.94,
+        useNativeDriver: true,
+        speed: 50,
+        bounciness: 5,
+      }),
+      Animated.timing(opacityAnim, {
+        toValue: 0.88,
+        duration: 90,
+        useNativeDriver: true,
+      }),
+    ]).start();
     onPressIn?.(e);
   };
 
   const handlePressOut = (e: any) => {
-    Animated.spring(scaleAnim, {
-      toValue: 1,
-      useNativeDriver: true,
-      speed: 35,
-      bounciness: 6,
-    }).start();
+    Animated.parallel([
+      Animated.spring(scaleAnim, {
+        toValue: 1,
+        useNativeDriver: true,
+        speed: 32,
+        bounciness: 10,
+      }),
+      Animated.timing(opacityAnim, {
+        toValue: 1,
+        duration: 140,
+        useNativeDriver: true,
+      }),
+    ]).start();
     onPressOut?.(e);
   };
 
@@ -90,52 +125,75 @@ export function AppButton({
     <Animated.View
       style={[
         fullWidth && styles.fullWidth,
-        { transform: [{ scale: scaleAnim }] },
+        { opacity: opacityAnim, transform: [{ scale: scaleAnim }] },
       ]}
     >
-      <TouchableOpacity
-        activeOpacity={0.85}
-        disabled={isDisabled}
-        onPressIn={handlePressIn}
-        onPressOut={handlePressOut}
+      <Animated.View
         style={[
-          styles.base,
+          styles.baseWrap,
           getContainerStyle(),
+          variant === 'primary' && !isDisabled && { backgroundColor: animatedPrimaryBg },
+          (variant === 'primary' || variant === 'danger') && styles.elevated,
           fullWidth && styles.fullWidth,
           isDisabled && styles.disabled,
           style,
         ]}
-        {...rest}
       >
-        {loading ? (
-          <ActivityIndicator size="small" color={getTextColor()} />
-        ) : (
-          <>
-            {icon}
-            <AppText
-              variant="body"
-              semibold
-              color={getTextColor()}
-              style={icon ? styles.textWithIcon : undefined}
-            >
-              {title}
-            </AppText>
-          </>
-        )}
-      </TouchableOpacity>
+        <TouchableOpacity
+          activeOpacity={0.9}
+          disabled={isDisabled}
+          onPressIn={handlePressIn}
+          onPressOut={handlePressOut}
+          style={[styles.base, fullWidth && styles.fullWidth]}
+          {...rest}
+        >
+          {loading ? (
+            <ActivityIndicator size="small" color={getTextColor()} />
+          ) : (
+            <>
+              {icon}
+              <AppText
+                variant="body"
+                semibold
+                color={getTextColor()}
+                style={icon ? styles.textWithIcon : undefined}
+              >
+                {title}
+              </AppText>
+            </>
+          )}
+        </TouchableOpacity>
+      </Animated.View>
     </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
+  baseWrap: {
+    borderRadius: RADIUS.full,
+    overflow: 'hidden',
+  },
   base: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: SPACING.md,
-    paddingHorizontal: SPACING.lg,
-    borderRadius: RADIUS.md,
-    minHeight: 46,
+    paddingHorizontal: SPACING.xl,
+    borderRadius: RADIUS.full,
+    minHeight: 48,
+  },
+  elevated: {
+    ...Platform.select({
+      ios: {
+        shadowColor: '#1D4ED8',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.2,
+        shadowRadius: 8,
+      },
+      android: {
+        elevation: 4,
+      },
+    }),
   },
   fullWidth: {
     width: '100%',

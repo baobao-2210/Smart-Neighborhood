@@ -21,6 +21,10 @@ export default function FeedLayout() {
         name="report-create"
         options={{ title: 'Gửi phản ánh sự cố' }}
       />
+      <Stack.Screen
+        name="alert-create"
+        options={{ title: 'Cảnh báo đời sống khu vực' }}
+      />
       <Stack.Screen name="post/[id]" options={{ title: 'Chi tiết bài viết' }} />
       <Stack.Screen name="report/[id]" options={{ title: 'Chi tiết & Tiến trình phản ánh' }} />
       <Stack.Screen name="notifications" options={{ headerShown: false }} />

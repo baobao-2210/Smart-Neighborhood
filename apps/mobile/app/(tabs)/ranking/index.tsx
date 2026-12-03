@@ -3,7 +3,6 @@ import {
   Animated,
   View,
   StyleSheet,
-  ScrollView,
   TouchableOpacity,
   RefreshControl,
   ActivityIndicator,
@@ -19,21 +18,24 @@ import { COLORS, RADIUS, SPACING } from '@/constants/theme';
 import { AppCard, AppText, Avatar, Badge, EmptyState } from '@/components';
 import { resolveMediaUrl } from '@/services/apiClient';
 import { useFeedRealtime, useReportLeaderboard } from '@/services/feedService';
+import { useAuthStore } from '@/store/useAuthStore';
 import { formatRelativeTimeVi } from '@/utils/date';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
-const RANK_COLOR = ['#D97706', '#64748B', '#B45309'];
+const RANK_COLOR = ['#D97706', '#475569', '#B45309'];
 
 export default function RankingScreen() {
   const router = useRouter();
+  const user = useAuthStore((s) => s.user);
   useFeedRealtime();
 
   const { data, isLoading, isRefetching, refetch } = useReportLeaderboard();
   const [activeTab, setActiveTab] = useState<'LEADERBOARD' | 'RESOLVED'>('LEADERBOARD');
   const fadeAnim = useRef(new Animated.Value(0)).current;
+  const accentAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     Animated.timing(fadeAnim, {
@@ -42,6 +44,23 @@ export default function RankingScreen() {
       useNativeDriver: true,
     }).start();
   }, [fadeAnim, activeTab]);
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(accentAnim, { toValue: 1, duration: 2000, useNativeDriver: false }),
+        Animated.timing(accentAnim, { toValue: 2, duration: 2000, useNativeDriver: false }),
+        Animated.timing(accentAnim, { toValue: 0, duration: 2000, useNativeDriver: false }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [accentAnim]);
+
+  const logoColor = accentAnim.interpolate({
+    inputRange: [0, 1, 2],
+    outputRange: ['#1D4ED8', '#D97706', '#059669'],
+  });
 
   const switchTab = (next: 'LEADERBOARD' | 'RESOLVED') => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
@@ -54,27 +73,29 @@ export default function RankingScreen() {
 
   const podiumOrder = [topReporters[1], topReporters[0], topReporters[2]].filter(Boolean);
   const restReporters = topReporters.slice(3);
+  const myRank = topReporters.find((r) => r.userId === user?.id);
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      {/* Header */}
+      {/* Floating Header nổi bật đồng bộ */}
       <View style={styles.header}>
         <View style={styles.headerLeft}>
           <View style={styles.headerIconBox}>
-            <Ionicons name="trophy" size={20} color={COLORS.primary} />
+            <Ionicons name="trophy" size={22} color={COLORS.primary} />
+            <View style={styles.sparkleDot} />
           </View>
-          <View>
-            <AppText variant="h2" style={{ fontSize: 19 }}>
+          <View style={{ flex: 1 }}>
+            <AppText variant="h2" color="#FFFFFF" style={{ fontSize: 18 }}>
               BXH — Tổ Dân Phố Số
             </AppText>
-            <AppText variant="caption" color={COLORS.textSecondary}>
+            <AppText variant="caption" color="#E0F2FE" numberOfLines={1}>
               Đóng góp tuần này & vấn đề đã giải quyết
             </AppText>
           </View>
         </View>
       </View>
 
-      {/* Pill Tabs giống Stitch */}
+      {/* Pill Tabs nổi bật */}
       <View style={styles.tabRow}>
         <TouchableOpacity
           activeOpacity={0.85}
@@ -82,9 +103,11 @@ export default function RankingScreen() {
           style={[styles.tabBtn, activeTab === 'LEADERBOARD' && styles.tabBtnActive]}
         >
           <AppText
-            variant="caption"
+            variant="body"
             semibold
             color={activeTab === 'LEADERBOARD' ? COLORS.textInverse : COLORS.textSecondary}
+            numberOfLines={1}
+            style={{ fontSize: 13.5 }}
           >
             Người phản ánh nhiều ({topReporters.length})
           </AppText>
@@ -96,11 +119,13 @@ export default function RankingScreen() {
           style={[styles.tabBtn, activeTab === 'RESOLVED' && styles.tabBtnActive]}
         >
           <AppText
-            variant="caption"
+            variant="body"
             semibold
             color={activeTab === 'RESOLVED' ? COLORS.textInverse : COLORS.textSecondary}
+            numberOfLines={1}
+            style={{ fontSize: 13.5 }}
           >
-            Vấn đề đã giải quyết ({resolvedList.length})
+            Đã giải quyết ({resolvedList.length})
           </AppText>
         </TouchableOpacity>
       </View>
@@ -126,10 +151,10 @@ export default function RankingScreen() {
           {activeTab === 'LEADERBOARD' ? (
             <>
               <View style={styles.rowBetween}>
-                <AppText variant="h3" style={{ fontSize: 16 }}>
-                  Top 3 đóng góp tuần này
+                <AppText variant="h2" style={{ fontSize: 19 }}>
+                  🏆 Top 3 đóng góp tuần này
                 </AppText>
-                <Badge label="Thi đua tổ dân phố" tone="primary" />
+                <Badge label="Thi đua khu phố" tone="primary" />
               </View>
 
               {topReporters.length === 0 ? (
@@ -140,7 +165,7 @@ export default function RankingScreen() {
                 />
               ) : (
                 <>
-                  {/* Podium Top 3 */}
+                  {/* Podium Top 3 kích thước lớn nổi bật */}
                   <View style={styles.podiumRow}>
                     {podiumOrder.map((item) => {
                       const isFirst = item.rank === 1;
@@ -154,27 +179,32 @@ export default function RankingScreen() {
                           }}
                         >
                           <View style={[styles.podiumRank, { backgroundColor: medal }]}>
-                            <AppText variant="caption" semibold color={COLORS.textInverse}>
+                            <AppText variant="body" bold color={COLORS.textInverse} style={{ fontSize: isFirst ? 14 : 13 }}>
                               #{item.rank}
                             </AppText>
                           </View>
                           <Avatar
                             name={item.fullName}
                             uri={item.avatarUrl}
-                            size={isFirst ? 52 : 44}
+                            size={isFirst ? 72 : 58}
                           />
                           <AppText
-                            variant="caption"
-                            semibold
-                            numberOfLines={1}
-                            style={{ textAlign: 'center' }}
+                            variant="body"
+                            bold
+                            numberOfLines={2}
+                            style={{ textAlign: 'center', fontSize: isFirst ? 15 : 13.5, lineHeight: 19 }}
                           >
                             {item.fullName}
                           </AppText>
-                          <AppText variant="caption" semibold color={COLORS.primary}>
+                          <AppText
+                            variant="h3"
+                            bold
+                            color={COLORS.primary}
+                            style={{ fontSize: isFirst ? 16 : 14.5 }}
+                          >
                             {item.weeklyCount} phản ánh
                           </AppText>
-                          <AppText variant="caption" color={COLORS.secondary} style={{ fontSize: 11 }}>
+                          <AppText variant="caption" semibold color={COLORS.secondary} style={{ fontSize: 12 }}>
                             {item.resolvedCount} đã xong
                           </AppText>
                         </AppCard>
@@ -185,23 +215,39 @@ export default function RankingScreen() {
                   {/* Hạng 4 trở đi */}
                   {restReporters.map((item) => (
                     <AppCard key={item.userId} style={styles.rankCard}>
-                      <AppText variant="label" color={COLORS.textMuted} style={{ width: 28 }}>
+                      <AppText variant="h3" bold color={COLORS.textMuted} style={{ width: 34, fontSize: 18 }}>
                         {String(item.rank).padStart(2, '0')}
                       </AppText>
-                      <Avatar name={item.fullName} uri={item.avatarUrl} size={40} />
-                      <View style={{ flex: 1 }}>
-                        <AppText variant="body" semibold>
+                      <Avatar name={item.fullName} uri={item.avatarUrl} size={50} />
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <AppText variant="h3" style={{ fontSize: 16 }}>
                           {item.fullName}
                         </AppText>
-                        <AppText variant="caption" color={COLORS.textSecondary}>
+                        <AppText variant="caption" color={COLORS.textSecondary} style={{ fontSize: 13 }}>
                           Đã xử lý: {item.resolvedCount} việc
                         </AppText>
                       </View>
-                      <AppText variant="body" semibold color={COLORS.primary}>
-                        {item.weeklyCount} bài
-                      </AppText>
+                      <Badge label={`${item.weeklyCount} bài`} tone="primary" />
                     </AppCard>
                   ))}
+
+                  {/* Thẻ Hạng của bạn giống Stitch */}
+                  <AppCard style={styles.myRankCard}>
+                    <View style={styles.rowBetween}>
+                      <AppText variant="label" color={COLORS.primary}>
+                        Hạng của bạn ({user?.fullName || 'Cư dân'})
+                      </AppText>
+                      <Badge
+                        label={myRank ? `Hạng #${myRank.rank}` : 'Chưa có bài tuần này'}
+                        tone={myRank ? 'success' : 'neutral'}
+                      />
+                    </View>
+                    <AppText variant="caption" color={COLORS.textSecondary}>
+                      {myRank
+                        ? `Bạn đã đóng góp ${myRank.weeklyCount} phản ánh trong tuần (${myRank.resolvedCount} đã xử lý).`
+                        : 'Chụp ảnh phản ánh vấn đề khu phố để cùng đóng góp xây dựng tổ dân phố văn minh.'}
+                    </AppText>
+                  </AppCard>
                 </>
               )}
 
@@ -323,37 +369,66 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.md,
-    backgroundColor: COLORS.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.divider,
+    marginHorizontal: SPACING.md,
+    marginTop: SPACING.xs,
+    marginBottom: SPACING.xs,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 11,
+    backgroundColor: COLORS.primary,
+    borderRadius: 20,
+    borderWidth: 1.5,
+    borderColor: '#3B82F6',
+    ...Platform.select({
+      ios: {
+        shadowColor: '#1E3A8A',
+        shadowOffset: { width: 0, height: 5 },
+        shadowOpacity: 0.25,
+        shadowRadius: 12,
+      },
+      android: {
+        elevation: 6,
+      },
+    }),
   },
-  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: SPACING.md },
+  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: SPACING.md, flex: 1 },
   headerIconBox: {
-    width: 40,
-    height: 40,
-    borderRadius: RADIUS.lg,
-    backgroundColor: COLORS.primaryLight,
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
+    position: 'relative',
+  },
+  sparkleDot: {
+    position: 'absolute',
+    top: -2,
+    right: -2,
+    width: 11,
+    height: 11,
+    borderRadius: 6,
+    backgroundColor: COLORS.accent,
+    borderWidth: 2,
+    borderColor: COLORS.primary,
   },
   tabRow: {
     flexDirection: 'row',
     gap: SPACING.sm,
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.sm,
-    backgroundColor: COLORS.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.divider,
+    marginHorizontal: SPACING.lg,
+    marginTop: SPACING.xs,
+    marginBottom: SPACING.xs,
+    padding: 4,
+    backgroundColor: '#FFFFFF',
+    borderRadius: RADIUS.full,
+    borderWidth: 1,
+    borderColor: COLORS.border,
   },
   tabBtn: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 10,
+    paddingVertical: 12,
     borderRadius: RADIUS.full,
-    backgroundColor: COLORS.surfaceAlt,
   },
   tabBtnActive: {
     backgroundColor: COLORS.primary,
@@ -364,28 +439,39 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: SPACING.sm,
+    marginTop: 4,
   },
   podiumCard: {
     flex: 1,
     alignItems: 'center',
-    padding: SPACING.md,
-    gap: 6,
+    paddingVertical: SPACING.lg,
+    paddingHorizontal: SPACING.sm,
+    minHeight: 185,
+    justifyContent: 'center',
+    gap: 8,
   },
   podiumFirst: {
     borderColor: COLORS.accent,
-    borderWidth: 1.5,
-    paddingVertical: SPACING.lg,
+    borderWidth: 2,
+    minHeight: 218,
+    paddingVertical: SPACING.xl,
   },
   podiumRank: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+    paddingHorizontal: 12,
+    paddingVertical: 3,
     borderRadius: RADIUS.full,
   },
   rankCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.md,
+    padding: SPACING.lg,
+  },
+  myRankCard: {
+    gap: 6,
     padding: SPACING.md,
+    borderColor: COLORS.primarySoft,
+    backgroundColor: COLORS.primaryLight,
   },
   sectionBlock: { gap: SPACING.sm, marginTop: SPACING.sm },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },

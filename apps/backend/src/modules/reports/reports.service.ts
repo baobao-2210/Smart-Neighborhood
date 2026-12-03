@@ -40,37 +40,66 @@ const ALLOWED_TRANSITIONS: Record<ReportStatus, ReportStatus[]> = {
   [ReportStatus.NEW]: [
     ReportStatus.PENDING,
     ReportStatus.ACCEPTED,
+    ReportStatus.ASSIGNED,
+    ReportStatus.IN_PROGRESS,
+    ReportStatus.RESOLVED,
     ReportStatus.REJECTED,
   ],
   [ReportStatus.PENDING]: [
     ReportStatus.ACCEPTED,
+    ReportStatus.ASSIGNED,
+    ReportStatus.IN_PROGRESS,
+    ReportStatus.RESOLVED,
     ReportStatus.REJECTED,
   ],
   [ReportStatus.ACCEPTED]: [
+    ReportStatus.PENDING,
     ReportStatus.ASSIGNED,
+    ReportStatus.IN_PROGRESS,
+    ReportStatus.RESOLVED,
     ReportStatus.REJECTED,
   ],
   [ReportStatus.ASSIGNED]: [
+    ReportStatus.PENDING,
+    ReportStatus.ACCEPTED,
     ReportStatus.IN_PROGRESS,
     ReportStatus.WAITING_EXTERNAL,
+    ReportStatus.RESOLVED,
   ],
   [ReportStatus.IN_PROGRESS]: [
+    ReportStatus.PENDING,
+    ReportStatus.ACCEPTED,
+    ReportStatus.ASSIGNED,
     ReportStatus.WAITING_EXTERNAL,
     ReportStatus.RESOLVED,
   ],
   [ReportStatus.WAITING_EXTERNAL]: [
+    ReportStatus.PENDING,
+    ReportStatus.ACCEPTED,
+    ReportStatus.ASSIGNED,
     ReportStatus.IN_PROGRESS,
     ReportStatus.RESOLVED,
   ],
   [ReportStatus.RESOLVED]: [
+    ReportStatus.PENDING,
+    ReportStatus.ACCEPTED,
+    ReportStatus.IN_PROGRESS,
     ReportStatus.CLOSED,
     ReportStatus.REOPENED,
   ],
   [ReportStatus.REOPENED]: [
+    ReportStatus.PENDING,
+    ReportStatus.ACCEPTED,
     ReportStatus.ASSIGNED,
     ReportStatus.IN_PROGRESS,
+    ReportStatus.RESOLVED,
   ],
-  [ReportStatus.CLOSED]: [ReportStatus.REOPENED],
+  [ReportStatus.CLOSED]: [
+    ReportStatus.PENDING,
+    ReportStatus.ACCEPTED,
+    ReportStatus.IN_PROGRESS,
+    ReportStatus.REOPENED,
+  ],
   [ReportStatus.REJECTED]: [],
 };
 
@@ -958,8 +987,8 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
     if (report.assignedToId && report.assignedToId !== user.id && !this.isLeader(user.role)) {
       throw new ForbiddenException('Chỉ cán bộ phụ trách hoặc Tổ trưởng mới được báo hoàn thành');
     }
-    if (!report.assignedToId && !this.isLeader(user.role)) {
-      throw new ForbiddenException('Phản ánh chưa được phân công cho bạn');
+    if (!this.isOfficer(user.role)) {
+      throw new ForbiddenException('Chỉ Tổ trưởng hoặc Nhân viên mới được báo hoàn thành');
     }
 
     this.assertValidTransition(report.status as ReportStatus, ReportStatus.RESOLVED);
@@ -970,6 +999,10 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
         where: { id },
         data: {
           status: ReportStatus.RESOLVED,
+          acceptedById: report.acceptedById ?? user.id,
+          acceptedAt: report.acceptedAt ?? now,
+          assignedToId: report.assignedToId ?? user.id,
+          assignedAt: report.assignedAt ?? now,
           resolvedAt: now,
           lastActivityAt: now,
           nextDueAt: null,
@@ -1253,15 +1286,15 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
-    if (dto.status === ReportStatus.PENDING && !this.isLeader(user.role)) {
-      throw new ForbiddenException('Chỉ Tổ trưởng mới được chuyển trạng thái chờ tiếp nhận');
+    if (dto.status === ReportStatus.PENDING && !this.isOfficer(user.role)) {
+      throw new ForbiddenException('Chỉ Tổ trưởng hoặc Nhân viên mới được chuyển trạng thái chờ tiếp nhận');
     }
 
     if (dto.status === ReportStatus.WAITING_EXTERNAL && !dto.externalUnit?.trim()) {
       throw new BadRequestException('Vui lòng ghi rõ tên đơn vị bên ngoài đang chờ phối hợp');
     }
 
-    if (user.role === UserRole.STAFF && report.assignedToId !== user.id) {
+    if (user.role === UserRole.STAFF && report.assignedToId && report.assignedToId !== user.id) {
       throw new ForbiddenException('Chỉ cán bộ được phân công mới được cập nhật phản ánh này');
     }
 
@@ -1287,6 +1320,14 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
         where: { id },
         data: {
           status: dto.status,
+          ...(dto.status === ReportStatus.IN_PROGRESS
+            ? {
+                acceptedById: report.acceptedById ?? user.id,
+                acceptedAt: report.acceptedAt ?? now,
+                assignedToId: report.assignedToId ?? user.id,
+                assignedAt: report.assignedAt ?? now,
+              }
+            : {}),
           lastActivityAt: now,
           nextDueAt: due.nextDueAt,
           nextDueType: due.nextDueType,

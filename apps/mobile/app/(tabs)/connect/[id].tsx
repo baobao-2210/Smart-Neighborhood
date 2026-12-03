@@ -208,7 +208,7 @@ export default function ChatRoomScreen() {
           onPress={() => router.replace('/(tabs)/connect' as any)}
           style={styles.backBtn}
         >
-          <Ionicons name="arrow-back" size={22} color={COLORS.textPrimary} />
+          <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
         </TouchableOpacity>
 
         <View style={styles.headerProfile}>
@@ -222,10 +222,10 @@ export default function ChatRoomScreen() {
             <View style={styles.headerOnlineDot} />
           </View>
           <View style={{ flex: 1 }}>
-            <AppText variant="h3" numberOfLines={1} style={{ fontSize: 16 }}>
+            <AppText variant="h3" color="#FFFFFF" numberOfLines={1} style={{ fontSize: 16 }}>
               {roomTitle}
             </AppText>
-            <AppText variant="caption" color={COLORS.secondary} numberOfLines={1}>
+            <AppText variant="caption" color="#E0F2FE" numberOfLines={1}>
               {roomSubtitle}
             </AppText>
           </View>
@@ -235,7 +235,7 @@ export default function ChatRoomScreen() {
           onPress={() => setQuickSwitchOpen(true)}
           style={styles.switchBtn}
         >
-          <Ionicons name="people-outline" size={20} color={COLORS.primary} />
+          <Ionicons name="people-outline" size={20} color="#FFFFFF" />
         </TouchableOpacity>
       </View>
 
@@ -501,21 +501,22 @@ export default function ChatRoomScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: COLORS.surface },
+  safeArea: { flex: 1, backgroundColor: COLORS.primary },
   chatHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.sm + 2,
-    backgroundColor: COLORS.surface,
+    backgroundColor: COLORS.primary,
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
+    borderBottomColor: '#3B82F6',
     gap: SPACING.sm,
   },
   backBtn: {
     width: 38,
     height: 38,
     borderRadius: 19,
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -534,9 +535,9 @@ const styles = StyleSheet.create({
     borderRadius: 5,
     backgroundColor: '#22C55E',
     borderWidth: 2,
-    borderColor: COLORS.surface,
+    borderColor: COLORS.primary,
   },
-  container: { flex: 1, backgroundColor: COLORS.background },
+  container: { flex: 1, backgroundColor: '#EFF6FF' },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   emptyWrap: {
     alignItems: 'center',
@@ -598,7 +599,7 @@ const styles = StyleSheet.create({
     borderBottomRightRadius: 4,
   },
   bubbleOther: {
-    backgroundColor: COLORS.surfaceAlt,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
     borderBottomLeftRadius: 4,

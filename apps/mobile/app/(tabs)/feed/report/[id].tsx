@@ -27,11 +27,9 @@ import {
   useAcknowledgeReport,
   useAddReportCorrection,
   useAddReportProgress,
-  useAssignReport,
   useClassifyReport,
   useConfirmReportClosure,
   useReopenReport,
-  useReportAssignees,
   useReportDetail,
   useResolveReport,
   useUpdateReportStatus,
@@ -86,10 +84,8 @@ export default function ReportDetailScreen() {
   const canProcess = isOfficerRole(user?.role);
 
   const { data: report, isLoading, refetch } = useReportDetail(id || '');
-  const { data: assignees = [] } = useReportAssignees(canLead);
 
   const acceptReport = useAcceptReport();
-  const assignReport = useAssignReport();
   const classifyReport = useClassifyReport();
   const acknowledgeReport = useAcknowledgeReport();
   const addProgress = useAddReportProgress();
@@ -103,8 +99,8 @@ export default function ReportDetailScreen() {
   const [externalUnitInput, setExternalUnitInput] = useState('');
   const [evidenceUris, setEvidenceUris] = useState<string[]>([]);
   const [rating, setRating] = useState(5);
-  const [assignModalOpen, setAssignModalOpen] = useState(false);
   const [classifyModalOpen, setClassifyModalOpen] = useState(false);
+  const [presetMenuOpen, setPresetMenuOpen] = useState(false);
   const [nextCategory, setNextCategory] = useState<ReportCategory>(ReportCategory.OTHER);
   const [nextPriority, setNextPriority] = useState<ReportPriority>(ReportPriority.NORMAL);
 
@@ -117,7 +113,7 @@ export default function ReportDetailScreen() {
   }
 
   const st = STATUS_META[report.status] || { label: report.status, tone: 'neutral' as const };
-  const isReporter = report.reporterId === user?.id;
+  const isReporter = (report.reporterId ?? report.reporter?.id) === user?.id;
   const isAssignee = report.assignedToId === user?.id;
   const isOverdue =
     Boolean(report.nextDueAt) &&
@@ -135,12 +131,35 @@ export default function ReportDetailScreen() {
     }
   };
 
+  const takeEvidencePhoto = async () => {
+    const { status } = await ImagePicker.requestCameraPermissionsAsync();
+    if (status !== 'granted') {
+      Alert.alert('Chưa cấp quyền Camera', 'Vui lòng cho phép truy cập Camera để chụp ảnh kết quả.');
+      return;
+    }
+    const res = await ImagePicker.launchCameraAsync({
+      mediaTypes: ['images'],
+      quality: 0.65,
+    });
+    if (!res.canceled && res.assets[0]?.uri) {
+      setEvidenceUris((prev) => [...prev, res.assets[0].uri].slice(0, 4));
+      if (!actionNote.trim() && ['IN_PROGRESS', 'WAITING_EXTERNAL'].includes(report.status)) {
+        setActionNote('Đã khắc phục xong, đính kèm ảnh kết quả thực tế.');
+      }
+    }
+  };
+
+  const removeEvidenceUri = (index: number) => {
+    setEvidenceUris((prev) => prev.filter((_, idx) => idx !== index));
+  };
+
   const handleAccept = () => {
     acceptReport.mutate(
       { reportId: report.id, note: actionNote.trim() || undefined },
       {
         onSuccess: () => {
           setActionNote('');
+          setPresetMenuOpen(false);
           refetch();
         },
         onError: (e: any) => Alert.alert('Lỗi', e?.response?.data?.message || e?.message),
@@ -157,20 +176,6 @@ export default function ReportDetailScreen() {
       { reportId: report.id, status: ReportStatus.REJECTED, reason: actionNote.trim() },
       {
         onSuccess: () => {
-          setActionNote('');
-          refetch();
-        },
-        onError: (e: any) => Alert.alert('Lỗi', e?.response?.data?.message || e?.message),
-      },
-    );
-  };
-
-  const handleAssign = (assigneeId: string) => {
-    assignReport.mutate(
-      { reportId: report.id, assignedToId: assigneeId, note: actionNote.trim() || undefined },
-      {
-        onSuccess: () => {
-          setAssignModalOpen(false);
           setActionNote('');
           refetch();
         },
@@ -260,7 +265,7 @@ export default function ReportDetailScreen() {
     confirmClosure.mutate(
       {
         reportId: report.id,
-        rating: isReporter ? rating : undefined,
+        rating: isReporter || canLead ? rating : undefined,
         feedback: actionNote.trim() || undefined,
       },
       {
@@ -291,24 +296,6 @@ export default function ReportDetailScreen() {
     );
   };
 
-  const handleSelfAssignAndStart = async () => {
-    if (!user?.id) return;
-    try {
-      await assignReport.mutateAsync({
-        reportId: report.id,
-        assignedToId: user.id,
-        note: 'Quản lý Tổ dân phố trực tiếp tiếp nhận xử lý',
-      });
-      await acknowledgeReport.mutateAsync({
-        reportId: report.id,
-        note: 'Bắt đầu kiểm tra và xử lý hiện trường',
-      });
-      refetch();
-    } catch (e: any) {
-      Alert.alert('Lỗi', e?.response?.data?.message || e?.message || 'Không thể nhận xử lý');
-    }
-  };
-
   const handleCorrection = () => {
     if (actionNote.trim().length < 3) {
       Alert.alert('Thiếu nội dung', 'Vui lòng nhập nội dung đính chính lịch sử.');
@@ -326,38 +313,107 @@ export default function ReportDetailScreen() {
     );
   };
 
+  const handleStartProcessing = () => {
+    updateStatus.mutate(
+      {
+        reportId: report.id,
+        status: ReportStatus.IN_PROGRESS,
+        note: actionNote.trim() || `${user?.fullName || 'Cán bộ'} đang tiến hành xử lý`,
+      },
+      {
+        onSuccess: () => {
+          setActionNote('');
+          refetch();
+        },
+        onError: (e: any) => Alert.alert('Lỗi', e?.response?.data?.message || e?.message),
+      },
+    );
+  };
+
   const evidences: any[] = report.evidences ?? [];
   const attachments: any[] = report.attachments ?? [];
 
   const stepIndex =
     report.status === 'NEW' || report.status === 'PENDING'
       ? 0
-      : report.status === 'ACCEPTED'
-        ? 1
-        : report.status === 'ASSIGNED'
-          ? 2
-          : ['IN_PROGRESS', 'WAITING_EXTERNAL', 'REOPENED'].includes(report.status)
-            ? 3
-            : ['RESOLVED', 'CLOSED'].includes(report.status)
-              ? 4
-              : 0;
+      : ['RESOLVED', 'CLOSED'].includes(report.status)
+        ? 2
+        : 1;
 
-  const STEPS = ['Gửi mới', 'Tiếp nhận', 'Phân công', 'Đang xử lý', 'Hoàn thành'];
+  const STEPS = ['1. Tiếp nhận', '2. Chụp KQ', '3. Hoàn tất'];
+
+  const isStep1Accept = ['NEW', 'PENDING'].includes(report.status);
+  const isStep2Process = ['ACCEPTED', 'ASSIGNED', 'IN_PROGRESS', 'WAITING_EXTERNAL', 'REOPENED'].includes(
+    report.status,
+  );
+
+  const actionCardTitle = !canProcess
+    ? 'Xác nhận kết quả xử lý'
+    : isStep1Accept
+      ? 'Bước 1/2 • Tiếp nhận phản ánh'
+      : isStep2Process
+        ? 'Bước 2/2 • Xử lý & Chụp kết quả'
+        : 'Kết quả & Đóng phản ánh';
+
+  const handleStepBack = (targetIdx: number) => {
+    if (!canProcess || targetIdx >= stepIndex || updateStatus.isPending) return;
+    const targetStatus = targetIdx === 0 ? ReportStatus.PENDING : ReportStatus.ACCEPTED;
+    Alert.alert(
+      'Quay lại bước trước',
+      `Chuyển trạng thái phản ánh quay lại "${STEPS[targetIdx]}"?`,
+      [
+        { text: 'Hủy', style: 'cancel' },
+        {
+          text: 'Quay lại',
+          onPress: () => {
+            updateStatus.mutate(
+              {
+                reportId: report.id,
+                status: targetStatus,
+                note: `Quay lại bước ${STEPS[targetIdx]}`,
+              },
+              {
+                onSuccess: () => {
+                  setPresetMenuOpen(false);
+                  refetch();
+                },
+                onError: (e: any) => Alert.alert('Lỗi', e?.response?.data?.message || e?.message),
+              },
+            );
+          },
+        },
+      ],
+    );
+  };
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      {/* Thanh tiến trình 5 bước minh bạch */}
+      {/* Thanh tiến trình 4 bước minh bạch (nhấn vào bước trước để quay lại) */}
       {report.status !== 'REJECTED' && (
         <AppCard style={styles.card}>
-          <AppText variant="label" color={COLORS.primary}>
-            Tiến trình xử lý
-          </AppText>
+          <View style={styles.rowBetween}>
+            <AppText variant="label" color={COLORS.primary}>
+              Tiến trình xử lý
+            </AppText>
+            {canProcess && stepIndex > 0 && (
+              <AppText variant="caption" color={COLORS.textMuted} style={{ fontSize: 11 }}>
+                Chạm bước trước để quay lại
+              </AppText>
+            )}
+          </View>
           <View style={styles.stepperRow}>
             {STEPS.map((label, idx) => {
               const done = idx <= stepIndex;
               const current = idx === stepIndex;
+              const canJumpBack = canProcess && idx < stepIndex;
               return (
-                <View key={label} style={styles.stepItem}>
+                <TouchableOpacity
+                  key={label}
+                  activeOpacity={canJumpBack ? 0.7 : 1}
+                  disabled={!canJumpBack || updateStatus.isPending}
+                  onPress={() => handleStepBack(idx)}
+                  style={styles.stepItem}
+                >
                   <View
                     style={[
                       styles.stepCircle,
@@ -383,7 +439,7 @@ export default function ReportDetailScreen() {
                   >
                     {label}
                   </AppText>
-                </View>
+                </TouchableOpacity>
               );
             })}
           </View>
@@ -507,169 +563,247 @@ export default function ReportDetailScreen() {
         </AppCard>
       )}
 
+      {/* Thẻ tóm tắt kết quả cho cư dân khi đã xử lý xong (RESOLVED bởi người khác gửi, hoặc đã CLOSED) */}
+      {!canProcess &&
+        ['RESOLVED', 'CLOSED'].includes(report.status) &&
+        !(isReporter && report.status === 'RESOLVED') && (
+          <AppCard style={{ ...styles.card, borderColor: COLORS.success }}>
+            <AppText variant="h3" style={{ fontSize: 15 }} color={COLORS.success}>
+              Kết quả xử lý phản ánh
+            </AppText>
+            <AppText variant="body" color={COLORS.textSecondary}>
+              {report.status === 'RESOLVED'
+                ? 'Sự cố đã được Tổ trưởng / Nhân viên xử lý xong và đang chờ người gửi phản ánh hoặc Tổ trưởng xác nhận đóng.'
+                : 'Phản ánh này đã được xử lý xong và xác nhận đóng.'}
+            </AppText>
+            {report.residentRating ? (
+              <AppText variant="caption" semibold color={COLORS.warning}>
+                Đánh giá hài lòng: {report.residentRating}/5 ★
+                {report.residentFeedback ? ` — "${report.residentFeedback}"` : ''}
+              </AppText>
+            ) : null}
+          </AppCard>
+        )}
+
       {/* Bảng thao tác xử lý: chỉ Tổ trưởng và Nhân viên (hoặc Người gửi khi xác nhận kết quả RESOLVED) */}
       {(canProcess || (isReporter && report.status === 'RESOLVED')) &&
         report.status !== 'REJECTED' && (
           <AppCard style={{ ...styles.card, borderColor: COLORS.primary }}>
             <AppText variant="h3" style={{ fontSize: 15 }} color={COLORS.primary}>
-              {canProcess ? 'Thao tác xử lý (Tổ trưởng & Nhân viên)' : 'Xác nhận kết quả xử lý'}
+              {actionCardTitle}
             </AppText>
 
-            <TextInput
-              style={styles.input}
-              placeholder="Nhập ghi chú, kết quả xử lý hoặc lý do..."
-              placeholderTextColor={COLORS.textMuted}
-              multiline
-              value={actionNote}
-              onChangeText={setActionNote}
-            />
-
-            {(canProcess || (isReporter && report.status === 'RESOLVED')) && (
-              <View style={{ gap: 8 }}>
-                <TouchableOpacity onPress={pickEvidenceImages} style={styles.attachBtn}>
-                  <Ionicons name="images-outline" size={18} color={COLORS.primary} />
-                  <AppText variant="caption" semibold color={COLORS.primary}>
-                    Đính kèm ảnh bằng chứng ({evidenceUris.length}/4)
-                  </AppText>
-                </TouchableOpacity>
-                {evidenceUris.length > 0 && (
-                  <ScrollView horizontal>
-                    {evidenceUris.map((u, i) => (
-                      <Image
-                        key={i}
-                        source={{ uri: u }}
-                        style={{ width: 64, height: 64, borderRadius: 8, marginRight: 8 }}
+            {/* Thanh chọn nhanh chỉ hiện ở Bước 1 (Tiếp nhận) và Bước 2 (Chụp kết quả) */}
+            {canProcess &&
+              (isStep1Accept || isStep2Process) &&
+              (() => {
+                const presets = isStep1Accept
+                  ? [
+                      'Đã tiếp nhận, chuẩn bị đi xử lý',
+                      'Đã ghi nhận phản ánh của cư dân',
+                      'Đang kiểm tra xác minh hiện trường',
+                    ]
+                  : [
+                      'Đã khắc phục xong, hiện trường an toàn',
+                      'Đã dọn dẹp / sửa chữa hoàn tất',
+                      'Đã thay thế / bảo trì thiết bị xong',
+                      'Đang chờ vật tư / đơn vị kỹ thuật',
+                    ];
+                const selectedPreset = presets.find((p) => p === actionNote.trim());
+                return (
+                  <View style={styles.presetMenuWrap}>
+                    <TouchableOpacity
+                      activeOpacity={0.85}
+                      onPress={() => setPresetMenuOpen((v) => !v)}
+                      style={styles.presetMenuBar}
+                    >
+                      <Ionicons name="list-outline" size={18} color={COLORS.primary} />
+                      <AppText
+                        variant="caption"
+                        semibold={Boolean(selectedPreset)}
+                        color={selectedPreset ? COLORS.textPrimary : COLORS.primary}
+                        numberOfLines={1}
+                        style={{ flex: 1 }}
+                      >
+                        {selectedPreset ||
+                          (isStep1Accept
+                            ? 'Chọn nhanh ghi chú tiếp nhận...'
+                            : 'Chọn nhanh mẫu kết quả xử lý...')}
+                      </AppText>
+                      <Ionicons
+                        name={presetMenuOpen ? 'chevron-up' : 'chevron-down'}
+                        size={18}
+                        color={COLORS.primary}
                       />
+                    </TouchableOpacity>
+
+                    {presetMenuOpen && (
+                      <View style={styles.presetDropdown}>
+                        {presets.map((preset, idx) => {
+                          const active = actionNote.trim() === preset;
+                          return (
+                            <TouchableOpacity
+                              key={preset}
+                              activeOpacity={0.8}
+                              onPress={() => {
+                                setActionNote(preset);
+                                setPresetMenuOpen(false);
+                              }}
+                              style={[
+                                styles.presetOption,
+                                idx < presets.length - 1 && styles.presetOptionBorder,
+                                active && styles.presetOptionActive,
+                              ]}
+                            >
+                              <AppText
+                                variant="caption"
+                                semibold={active}
+                                color={active ? COLORS.primary : COLORS.textPrimary}
+                                style={{ flex: 1 }}
+                              >
+                                {preset}
+                              </AppText>
+                              {active && (
+                                <Ionicons name="checkmark" size={16} color={COLORS.primary} />
+                              )}
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    )}
+                  </View>
+                );
+              })()}
+
+            {/* Ô nhập ghi chú (chỉ hiện khi người dùng hiện tại có thao tác cần nhập) */}
+            {((canProcess && (isStep1Accept || isStep2Process)) ||
+              ((isReporter || canLead) && ['RESOLVED', 'CLOSED'].includes(report.status))) && (
+              <TextInput
+                style={styles.input}
+                placeholder={
+                  isStep1Accept
+                    ? 'Nhập ghi chú tiếp nhận hoặc lý do từ chối...'
+                    : isStep2Process
+                      ? 'Nhập mô tả kết quả đã sửa chữa / khắc phục...'
+                      : 'Nhập nhận xét, đánh giá hoặc lý do kiểm tra lại...'
+                }
+                placeholderTextColor={COLORS.textMuted}
+                multiline
+                value={actionNote}
+                onChangeText={setActionNote}
+              />
+            )}
+
+            {canProcess && !isReporter && !canLead && report.status === 'RESOLVED' && (
+              <AppText variant="caption" color={COLORS.textSecondary}>
+                Đã báo hoàn thành — đang chờ cư dân gửi phản ánh hoặc Tổ trưởng xác nhận đóng.
+              </AppText>
+            )}
+
+            {/* Đính kèm & Chụp ảnh kết quả: chỉ hiện ở Bước 2 (hoặc khi xác nhận kết quả RESOLVED) */}
+            {((canProcess && isStep2Process) || (isReporter && report.status === 'RESOLVED')) && (
+              <View style={{ gap: 8 }}>
+                <View style={styles.evidenceActionRow}>
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    onPress={pickEvidenceImages}
+                    style={[styles.attachBtn, styles.attachBtnOutline]}
+                  >
+                    <Ionicons name="images-outline" size={18} color={COLORS.primary} />
+                    <AppText variant="caption" semibold color={COLORS.primary} numberOfLines={1}>
+                      Đính kèm ({evidenceUris.length}/4)
+                    </AppText>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    onPress={takeEvidencePhoto}
+                    style={[styles.attachBtn, styles.cameraBtn]}
+                  >
+                    <Ionicons name="camera" size={18} color="#FFFFFF" />
+                    <AppText variant="caption" semibold color="#FFFFFF" numberOfLines={1}>
+                      Chụp ảnh kết quả
+                    </AppText>
+                  </TouchableOpacity>
+                </View>
+
+                {evidenceUris.length > 0 && (
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                    {evidenceUris.map((u, i) => (
+                      <View key={`${u}-${i}`} style={styles.previewWrap}>
+                        <Image source={{ uri: u }} style={styles.previewImg} />
+                        <TouchableOpacity
+                          onPress={() => removeEvidenceUri(i)}
+                          style={styles.removePreviewBtn}
+                        >
+                          <Ionicons name="close" size={13} color="#FFFFFF" />
+                        </TouchableOpacity>
+                      </View>
                     ))}
                   </ScrollView>
                 )}
               </View>
             )}
 
-            {/* Tổ trưởng & Nhân viên: Tiếp nhận (Tổ trưởng có thêm Từ chối) */}
-            {canProcess && (report.status === 'NEW' || report.status === 'PENDING') && (
-              <View style={styles.btnRow}>
+            {/* BƯỚC 1: Tiếp nhận phản ánh */}
+            {canProcess && isStep1Accept && (
+              <View style={{ gap: 8 }}>
                 <AppButton
-                  title="Tiếp nhận"
+                  title="Tiếp nhận phản ánh"
                   onPress={handleAccept}
                   loading={acceptReport.isPending}
-                  style={{ flex: 1 }}
+                  fullWidth
+                  icon={<Ionicons name="checkmark-circle-outline" size={18} color="#FFFFFF" />}
                 />
                 {canLead && (
                   <AppButton
-                    title="Từ chối"
+                    title="Từ chối phản ánh"
                     variant="danger"
                     onPress={handleReject}
                     loading={updateStatus.isPending}
-                    style={{ flex: 1 }}
+                    fullWidth
                   />
                 )}
               </View>
             )}
 
-            {/* Tổ trưởng: Phân công / Điều chỉnh phân loại */}
-            {canLead &&
-              ['ACCEPTED', 'ASSIGNED', 'IN_PROGRESS', 'REOPENED'].includes(report.status) && (
-                <View style={{ gap: 8 }}>
-                  {(report.status === 'ACCEPTED' || report.status === 'REOPENED') && (
-                    <AppButton
-                      title="Quản lý trực tiếp xử lý ngay"
-                      onPress={handleSelfAssignAndStart}
-                      loading={assignReport.isPending || acknowledgeReport.isPending}
-                      fullWidth
-                      icon={<Ionicons name="flash-outline" size={18} color="#FFFFFF" />}
-                    />
-                  )}
-                  <View style={styles.btnRow}>
-                    <AppButton
-                      title="Phân công cán bộ"
-                      variant="secondary"
-                      onPress={() => setAssignModalOpen(true)}
-                      style={{ flex: 1 }}
-                    />
-                    <AppButton
-                      title="Điều chỉnh loại"
-                      variant="outline"
-                      onPress={() => {
-                        setNextCategory(report.category);
-                        setNextPriority(report.priority);
-                        setClassifyModalOpen(true);
-                      }}
-                      style={{ flex: 1 }}
-                    />
-                  </View>
-                </View>
-              )}
-
-            {/* Cán bộ được phân công: Nhận nhiệm vụ */}
-            {isAssignee && report.status === 'ASSIGNED' && (
-              <AppButton
-                title="Xác nhận nhận nhiệm vụ"
-                onPress={handleAcknowledge}
-                loading={acknowledgeReport.isPending}
-                fullWidth
-              />
+            {/* BƯỚC 2: Xử lý & Chụp ảnh kết quả -> Hoàn thành */}
+            {canProcess && isStep2Process && (
+              <View style={{ gap: 8 }}>
+                <AppButton
+                  title="Hoàn thành xử lý"
+                  onPress={handleResolve}
+                  loading={resolveReport.isPending}
+                  fullWidth
+                  icon={<Ionicons name="checkmark-done-outline" size={18} color="#FFFFFF" />}
+                />
+                <AppButton
+                  title="Cập nhật tiến độ"
+                  variant="secondary"
+                  onPress={handleProgress}
+                  loading={addProgress.isPending}
+                  fullWidth
+                />
+              </View>
             )}
-
-            {/* Tổ trưởng / Nhân viên phụ trách: Tiến độ / Chờ đơn vị ngoài / Hoàn thành */}
-            {(isAssignee || canLead) &&
-              ['ASSIGNED', 'IN_PROGRESS', 'WAITING_EXTERNAL', 'REOPENED'].includes(
-                report.status,
-              ) && (
-                <View style={{ gap: 8 }}>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="Tên đơn vị phối hợp bên ngoài (nếu chờ đơn vị ngoài)..."
-                    placeholderTextColor={COLORS.textMuted}
-                    value={externalUnitInput}
-                    onChangeText={setExternalUnitInput}
-                  />
-                  <View style={styles.btnRow}>
-                    <AppButton
-                      title="Cập nhật tiến độ"
-                      variant="secondary"
-                      onPress={handleProgress}
-                      loading={addProgress.isPending}
-                      style={{ flex: 1 }}
-                    />
-                    {report.status !== 'WAITING_EXTERNAL' && (
-                      <AppButton
-                        title="Chờ đơn vị ngoài"
-                        variant="outline"
-                        onPress={handleWaitingExternal}
-                        loading={updateStatus.isPending}
-                        style={{ flex: 1 }}
-                      />
-                    )}
-                  </View>
-                  <AppButton
-                    title="Báo hoàn thành xử lý"
-                    onPress={handleResolve}
-                    loading={resolveReport.isPending}
-                    fullWidth
-                  />
-                </View>
-              )}
 
             {/* Người gửi hoặc Tổ trưởng xác nhận kết quả khi RESOLVED */}
             {(isReporter || canLead) && report.status === 'RESOLVED' && (
               <View style={{ gap: 8 }}>
-                {isReporter && (
-                  <View style={styles.ratingRow}>
-                    <AppText variant="caption" color={COLORS.textSecondary}>
-                      Đánh giá kết quả:
-                    </AppText>
-                    {[1, 2, 3, 4, 5].map((star) => (
-                      <TouchableOpacity key={star} onPress={() => setRating(star)}>
-                        <Ionicons
-                          name={star <= rating ? 'star' : 'star-outline'}
-                          size={24}
-                          color={COLORS.warning}
-                        />
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                )}
+                <View style={styles.ratingRow}>
+                  <AppText variant="caption" color={COLORS.textSecondary}>
+                    Đánh giá kết quả:
+                  </AppText>
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <TouchableOpacity key={star} onPress={() => setRating(star)}>
+                      <Ionicons
+                        name={star <= rating ? 'star' : 'star-outline'}
+                        size={24}
+                        color={COLORS.warning}
+                      />
+                    </TouchableOpacity>
+                  ))}
+                </View>
                 <View style={styles.btnRow}>
                   <AppButton
                     title="Xác nhận đã giải quyết"
@@ -698,12 +832,13 @@ export default function ReportDetailScreen() {
               />
             )}
 
-            {canLead && (
+            {canLead && ['RESOLVED', 'CLOSED'].includes(report.status) && (
               <AppButton
                 title="Ghi đính chính lịch sử"
                 variant="ghost"
                 onPress={handleCorrection}
                 loading={addCorrection.isPending}
+                fullWidth
               />
             )}
           </AppCard>
@@ -752,32 +887,6 @@ export default function ReportDetailScreen() {
           </View>
         ))}
       </AppCard>
-
-      {/* Modal chọn cán bộ phân công */}
-      <Modal visible={assignModalOpen} animationType="slide" presentationStyle="pageSheet">
-        <View style={styles.modalWrap}>
-          <View style={styles.modalHeader}>
-            <AppText variant="h3">Chọn cán bộ phụ trách</AppText>
-            <TouchableOpacity onPress={() => setAssignModalOpen(false)}>
-              <Ionicons name="close" size={24} color={COLORS.textPrimary} />
-            </TouchableOpacity>
-          </View>
-          <ScrollView contentContainerStyle={{ padding: SPACING.lg, gap: SPACING.sm }}>
-            {assignees.map((a) => (
-              <TouchableOpacity
-                key={a.id}
-                onPress={() => handleAssign(a.id)}
-                style={styles.assigneeItem}
-              >
-                <AppText variant="body" semibold>{a.fullName}</AppText>
-                <AppText variant="caption" color={COLORS.textSecondary}>
-                  {a.staffTitle || a.role}
-                </AppText>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        </View>
-      </Modal>
 
       {/* Modal điều chỉnh phân loại */}
       <Modal visible={classifyModalOpen} animationType="slide" presentationStyle="pageSheet">
@@ -881,11 +990,86 @@ const styles = StyleSheet.create({
     fontSize: 14,
     minHeight: 46,
   },
-  attachBtn: {
+  presetMenuWrap: {
+    gap: 4,
+  },
+  presetMenuBar: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: SPACING.md + 2,
+    paddingVertical: 11,
+    borderRadius: RADIUS.full,
+    backgroundColor: COLORS.primaryLight,
+    borderWidth: 1,
+    borderColor: COLORS.primarySoft,
+  },
+  presetDropdown: {
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: '#FFFFFF',
+    overflow: 'hidden',
+  },
+  presetOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 10,
+  },
+  presetOptionBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.divider,
+  },
+  presetOptionActive: {
+    backgroundColor: COLORS.primaryLight,
+  },
+  evidenceActionRow: {
+    flexDirection: 'row',
+    gap: SPACING.sm,
+  },
+  attachBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
     gap: 6,
-    paddingVertical: 8,
+    paddingVertical: 11,
+    paddingHorizontal: 12,
+    borderRadius: RADIUS.full,
+  },
+  attachBtnOutline: {
+    backgroundColor: COLORS.primaryLight,
+    borderWidth: 1,
+    borderColor: COLORS.primarySoft,
+  },
+  cameraBtn: {
+    backgroundColor: COLORS.secondary,
+  },
+  previewWrap: {
+    position: 'relative',
+    marginRight: 10,
+    marginTop: 4,
+  },
+  previewImg: {
+    width: 68,
+    height: 68,
+    borderRadius: 10,
+    backgroundColor: COLORS.surfaceAlt,
+  },
+  removePreviewBtn: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: COLORS.danger,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
   },
   btnRow: { flexDirection: 'row', gap: SPACING.sm },
   ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },

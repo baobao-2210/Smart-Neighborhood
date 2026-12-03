@@ -93,6 +93,11 @@ export default function UnifiedCreateScreen() {
   const generateDraft = useGenerateIncidentDraft();
   const createPost = useCreatePost();
 
+  const analyzeImageMutateRef = useRef(analyzeImage.mutate);
+  analyzeImageMutateRef.current = analyzeImage.mutate;
+  const generateDraftMutateRef = useRef(generateDraft.mutate);
+  generateDraftMutateRef.current = generateDraft.mutate;
+
   const scanColorAnim = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     const loop = Animated.loop(
@@ -211,7 +216,7 @@ export default function UnifiedCreateScreen() {
         locationRef.current?.locationName ||
         (await fetchDeviceLocation(true))?.locationName;
 
-      analyzeImage.mutate(
+      analyzeImageMutateRef.current(
         { imageBase64: base64, mimeType: 'image/jpeg' },
         {
           onSuccess: (res) => {
@@ -230,7 +235,7 @@ export default function UnifiedCreateScreen() {
               setContent(instantContent);
 
               // Sau đó gọi AI trau chuốt lại câu chữ (nếu lỗi vẫn giữ nguyên nội dung vừa điền)
-              generateDraft.mutate(
+              generateDraftMutateRef.current(
                 {
                   confirmedIssues: res.detectedIssues,
                   locationName: ensuredLocName,
@@ -245,7 +250,7 @@ export default function UnifiedCreateScreen() {
                 },
               );
             } else {
-              setSelectedIssueIds([]);
+              setSelectedIssueIds((prev) => (prev.length > 0 ? [] : prev));
             }
           },
           onError: (err: any) => {
@@ -258,7 +263,7 @@ export default function UnifiedCreateScreen() {
         },
       );
     },
-    [analyzeImage, generateDraft, fetchDeviceLocation],
+    [fetchDeviceLocation],
   );
 
   useEffect(() => {
@@ -280,11 +285,10 @@ export default function UnifiedCreateScreen() {
     const firstUri = mediaUrls[0];
     if (firstUri && firstUri !== lastScannedUriRef.current) {
       runAutoAiScanAndFill(firstUri, location?.locationName);
-    }
-    if (!firstUri) {
+    } else if (!firstUri && lastScannedUriRef.current !== null) {
       lastScannedUriRef.current = null;
       setAnalysis(null);
-      setSelectedIssueIds([]);
+      setSelectedIssueIds((prev) => (prev.length > 0 ? [] : prev));
     }
   }, [mediaUrls, location?.locationName, runAutoAiScanAndFill]);
 

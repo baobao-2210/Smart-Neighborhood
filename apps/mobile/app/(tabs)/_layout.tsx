@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import {
+  Alert,
   Animated,
   Platform,
   StyleSheet,
@@ -8,12 +9,93 @@ import {
 } from 'react-native';
 import { Tabs, useRouter, useSegments } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, RADIUS } from '@/constants/theme';
 import { AppText } from '@/components';
 import { InAppNotificationBanner } from '@/components/InAppNotificationBanner';
+import { setPendingInitialPhotos } from '@/services/feedService';
 import { useMyNotifications } from '@/services/noticeService';
 import { useAuthStore } from '@/store/useAuthStore';
+
+function TabSlotButton({
+  item,
+  focused,
+  onPress,
+}: {
+  item: { name: string; label: string; icon?: string; activeIcon?: string; badge?: number };
+  focused: boolean;
+  onPress: () => void;
+}) {
+  const pressScale = useRef(new Animated.Value(1)).current;
+  const focusScale = useRef(new Animated.Value(focused ? 1.05 : 1)).current;
+
+  useEffect(() => {
+    Animated.spring(focusScale, {
+      toValue: focused ? 1.05 : 1,
+      useNativeDriver: true,
+      speed: 28,
+      bounciness: 10,
+    }).start();
+  }, [focused, focusScale]);
+
+  const handlePressIn = () => {
+    Animated.spring(pressScale, {
+      toValue: 0.9,
+      useNativeDriver: true,
+      speed: 45,
+      bounciness: 4,
+    }).start();
+  };
+
+  const handlePressOut = () => {
+    Animated.spring(pressScale, {
+      toValue: 1,
+      useNativeDriver: true,
+      speed: 30,
+      bounciness: 10,
+    }).start();
+  };
+
+  return (
+    <TouchableOpacity
+      activeOpacity={0.9}
+      onPress={onPress}
+      onPressIn={handlePressIn}
+      onPressOut={handlePressOut}
+      style={styles.tabSlot}
+    >
+      <Animated.View
+        style={[
+          styles.iconPill,
+          focused && styles.iconPillActive,
+          { transform: [{ scale: Animated.multiply(pressScale, focusScale) }] },
+        ]}
+      >
+        <Ionicons
+          name={(focused ? item.activeIcon : item.icon) as any}
+          size={20}
+          color={focused ? COLORS.primary : '#BFDBFE'}
+        />
+        {item.badge && item.badge > 0 ? (
+          <View style={styles.badge}>
+            <AppText variant="label" color="#FFFFFF" style={{ fontSize: 9, lineHeight: 11 }}>
+              {item.badge > 99 ? '99+' : item.badge}
+            </AppText>
+          </View>
+        ) : null}
+      </Animated.View>
+      <AppText
+        variant="caption"
+        semibold={focused}
+        color={focused ? '#FFFFFF' : '#DBEAFE'}
+        style={{ fontSize: 11 }}
+      >
+        {item.label}
+      </AppText>
+    </TouchableOpacity>
+  );
+}
 
 function CustomBottomTabBar({ state, descriptors, navigation }: any) {
   const router = useRouter();
@@ -38,7 +120,12 @@ function CustomBottomTabBar({ state, descriptors, navigation }: any) {
 
   const centerBgColor = pulseAnim.interpolate({
     inputRange: [0, 1, 2],
-    outputRange: ['#1D4ED8', '#7C3AED', '#0EA5E9'],
+    outputRange: ['#2563EB', '#3B82F6', '#38BDF8'],
+  });
+
+  const barBgColor = pulseAnim.interpolate({
+    inputRange: [0, 1, 2],
+    outputRange: ['#2563EB', '#3B82F6', '#2B6CB0'],
   });
 
   const ringColor = pulseAnim.interpolate({
@@ -53,7 +140,8 @@ function CustomBottomTabBar({ state, descriptors, navigation }: any) {
     (leaf === 'create' ||
       leaf === 'notifications' ||
       leaf === '[id]' ||
-      leaf === 'report-create');
+      leaf === 'report-create' ||
+      leaf === 'alert-create');
   if (hideBar) return null;
 
   const visibleRoutes = [
@@ -66,20 +154,57 @@ function CustomBottomTabBar({ state, descriptors, navigation }: any) {
 
   const activeRouteName = state?.routes?.[state?.index ?? 0]?.name;
 
-  const handleCenterPress = () => {
+  const handleCenterPress = async () => {
     Animated.sequence([
       Animated.spring(scaleAnim, { toValue: 0.9, useNativeDriver: true, speed: 40 }),
       Animated.spring(scaleAnim, { toValue: 1, useNativeDriver: true, speed: 30 }),
     ]).start();
-    router.push('/(tabs)/feed/create' as any);
+
+    try {
+      const { status } = await ImagePicker.requestCameraPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert(
+          'Chưa cấp quyền Camera',
+          'Vui lòng cho phép truy cập máy ảnh để chụp ảnh hiện trường, hoặc tạo bài viết thủ công.',
+          [
+            { text: 'Để sau', style: 'cancel' },
+            { text: 'Tạo bài viết', onPress: () => router.push('/(tabs)/feed/create' as any) },
+          ],
+        );
+        return;
+      }
+
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ['images'],
+        quality: 0.55,
+        base64: true,
+      });
+
+      if (!result.canceled && result.assets[0]?.uri) {
+        setPendingInitialPhotos([
+          { uri: result.assets[0].uri, base64: result.assets[0].base64 },
+        ]);
+        router.push('/(tabs)/feed/create?fromQuickMedia=1' as any);
+      }
+    } catch {
+      Alert.alert(
+        'Không thể mở Camera',
+        'Thiết bị chưa hỗ trợ hoặc đang bận. Bạn vẫn có thể mở màn hình tạo bài viết.',
+        [
+          { text: 'Đóng', style: 'cancel' },
+          { text: 'Tạo bài viết', onPress: () => router.push('/(tabs)/feed/create' as any) },
+        ],
+      );
+    }
   };
 
   return (
     <View style={styles.floatingContainer} pointerEvents="box-none">
-      <View
+      <Animated.View
         style={[
           styles.barWrap,
           {
+            backgroundColor: barBgColor,
             marginBottom: Math.max(insets.bottom, 10) + 12,
           },
         ]}
@@ -93,22 +218,22 @@ function CustomBottomTabBar({ state, descriptors, navigation }: any) {
                 onPress={handleCenterPress}
                 style={styles.centerSlot}
               >
-                <Animated.View
-                  style={[
-                    styles.centerCircle,
-                    {
-                      backgroundColor: centerBgColor,
-                      borderColor: ringColor,
-                      transform: [{ scale: scaleAnim }],
-                    },
-                  ]}
-                >
-                  <Ionicons name="camera-outline" size={25} color={COLORS.textInverse} />
+                <Animated.View style={{ transform: [{ scale: scaleAnim }] }}>
+                  <Animated.View
+                    style={[
+                      styles.centerCircle,
+                      {
+                        backgroundColor: centerBgColor,
+                      },
+                    ]}
+                  >
+                    <Ionicons name="camera-outline" size={25} color={COLORS.textInverse} />
+                  </Animated.View>
                 </Animated.View>
                 <AppText
                   variant="caption"
                   semibold
-                  color={COLORS.primary}
+                  color="#FFFFFF"
                   style={styles.centerLabel}
                 >
                   {item.label}
@@ -139,38 +264,15 @@ function CustomBottomTabBar({ state, descriptors, navigation }: any) {
           };
 
           return (
-            <TouchableOpacity
+            <TabSlotButton
               key={item.name}
-              activeOpacity={0.8}
+              item={item}
+              focused={focused}
               onPress={onPress}
-              style={styles.tabSlot}
-            >
-              <View style={[styles.iconPill, focused && styles.iconPillActive]}>
-                <Ionicons
-                  name={(focused ? item.activeIcon : item.icon) as any}
-                  size={21}
-                  color={focused ? COLORS.primary : COLORS.textMuted}
-                />
-                {item.badge && item.badge > 0 ? (
-                  <View style={styles.badge}>
-                    <AppText variant="label" color="#FFFFFF" style={{ fontSize: 9, lineHeight: 11 }}>
-                      {item.badge > 99 ? '99+' : item.badge}
-                    </AppText>
-                  </View>
-                ) : null}
-              </View>
-              <AppText
-                variant="caption"
-                semibold={focused}
-                color={focused ? COLORS.primary : COLORS.textMuted}
-                style={{ fontSize: 11 }}
-              >
-                {item.label}
-              </AppText>
-            </TouchableOpacity>
+            />
           );
         })}
-      </View>
+      </Animated.View>
     </View>
   );
 }
@@ -215,22 +317,22 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-end',
     justifyContent: 'space-around',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 28,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
+    backgroundColor: COLORS.primary,
+    borderRadius: 32,
+    borderWidth: 1.5,
+    borderColor: '#3B82F6',
     paddingTop: 10,
     paddingBottom: 10,
-    paddingHorizontal: 8,
+    paddingHorizontal: 10,
     ...Platform.select({
       ios: {
-        shadowColor: '#0F172A',
+        shadowColor: '#1E3A8A',
         shadowOffset: { width: 0, height: 10 },
-        shadowOpacity: 0.12,
+        shadowOpacity: 0.28,
         shadowRadius: 20,
       },
       android: {
-        elevation: 12,
+        elevation: 14,
       },
     }),
   },
@@ -238,16 +340,30 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 2,
+    gap: 3,
   },
   iconPill: {
+    minWidth: 48,
+    height: 32,
     paddingHorizontal: 14,
-    paddingVertical: 4,
-    borderRadius: RADIUS.full,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
     position: 'relative',
   },
   iconPillActive: {
-    backgroundColor: COLORS.primaryLight,
+    backgroundColor: '#FFFFFF',
+    ...Platform.select({
+      ios: {
+        shadowColor: '#0F172A',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.15,
+        shadowRadius: 4,
+      },
+      android: {
+        elevation: 3,
+      },
+    }),
   },
   badge: {
     position: 'absolute',
@@ -256,7 +372,9 @@ const styles = StyleSheet.create({
     minWidth: 16,
     height: 16,
     borderRadius: 8,
-    backgroundColor: COLORS.accent,
+    backgroundColor: '#F59E0B',
+    borderWidth: 1.5,
+    borderColor: COLORS.primary,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 4,

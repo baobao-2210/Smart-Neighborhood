@@ -10,6 +10,7 @@ import {
   Linking,
   Modal,
   FlatList,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -184,31 +185,34 @@ export default function ProfileScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      {/* Espresso Dark Top Header */}
+      {/* Top Header màu xanh dương đồng bộ */}
       <View style={styles.topHeader}>
         <View style={styles.headerLeft}>
           <View style={styles.brandIconBox}>
-            <Ionicons name="business" size={18} color={COLORS.primary} />
+            <Ionicons name="business" size={22} color={COLORS.primary} />
           </View>
-          <View>
-            <View style={{ flexDirection: 'row' }}>
-              <AppText variant="label" color={COLORS.textPrimary} style={{ fontSize: 13 }}>
+          <View style={{ flex: 1 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <AppText variant="label" color="#FFFFFF" bold style={{ fontSize: 15, letterSpacing: 0.4 }}>
                 SMART{' '}
               </AppText>
-              <AppText variant="label" color={COLORS.warning} style={{ fontSize: 13 }}>
+              <AppText variant="label" color="#FDE047" bold style={{ fontSize: 15, letterSpacing: 0.4 }}>
                 NEIGHBORHOOD
               </AppText>
             </View>
-            <AppText variant="caption" color={COLORS.textMuted}>
-              {user.neighborhoodName || 'Tổ dân phố'}
-            </AppText>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 }}>
+              <View style={{ width: 7, height: 7, borderRadius: 3.5, backgroundColor: '#34D399' }} />
+              <AppText variant="caption" color="#E0F2FE" numberOfLines={1} style={{ fontSize: 12 }}>
+                {user.neighborhoodName || 'Tổ dân phố'}
+              </AppText>
+            </View>
           </View>
         </View>
         <TouchableOpacity
           onPress={() => router.push('/(tabs)/notice' as any)}
           style={styles.bellBtn}
         >
-          <Ionicons name="megaphone-outline" size={18} color={COLORS.warning} />
+          <Ionicons name="megaphone-outline" size={20} color="#FFFFFF" />
         </TouchableOpacity>
       </View>
 
@@ -224,14 +228,14 @@ export default function ProfileScreen() {
             </View>
             <View style={{ flexDirection: 'row', gap: 6 }}>
               <TouchableOpacity onPress={handleOpenEditModal} style={styles.qrPill}>
-                <Ionicons name="create-outline" size={13} color={COLORS.primary} />
-                <AppText variant="label" color={COLORS.textPrimary} style={{ marginLeft: 4, fontSize: 11 }}>
+                <Ionicons name="create-outline" size={13} color="#0C3B66" />
+                <AppText variant="label" color="#0C3B66" style={{ marginLeft: 4, fontSize: 11 }}>
                   Sửa hồ sơ
                 </AppText>
               </TouchableOpacity>
               <TouchableOpacity onPress={() => setQrModalOpen(true)} style={styles.qrPill}>
-                <Ionicons name="qr-code-outline" size={13} color={COLORS.primary} />
-                <AppText variant="label" color={COLORS.textPrimary} style={{ marginLeft: 4, fontSize: 11 }}>
+                <Ionicons name="qr-code-outline" size={13} color="#0C3B66" />
+                <AppText variant="label" color="#0C3B66" style={{ marginLeft: 4, fontSize: 11 }}>
                   Mã QR
                 </AppText>
               </TouchableOpacity>
@@ -242,8 +246,8 @@ export default function ProfileScreen() {
             <TouchableOpacity onPress={handleOpenEditModal} activeOpacity={0.85}>
               <View style={{ position: 'relative' }}>
                 <Avatar
-                  name={user.fullName}
-                  uri={user.avatarUrl}
+                  name={profile?.fullName || user.fullName}
+                  uri={profile?.avatarUrl ?? user.avatarUrl}
                   size={62}
                   isOfficial={isOfficer}
                 />
@@ -260,7 +264,7 @@ export default function ProfileScreen() {
                 {getRoleLabel(user.role, user.staffTitle)} • {user.phoneNumber}
               </AppText>
               {user.email ? (
-                <AppText variant="caption" color="#FEE2E2" numberOfLines={1} style={{ marginTop: 1 }}>
+                <AppText variant="caption" color="#E0F2FE" numberOfLines={1} style={{ marginTop: 1 }}>
                   {user.email}
                 </AppText>
               ) : null}
@@ -446,7 +450,7 @@ export default function ProfileScreen() {
         </AppCard>
 
         {/* Cài đặt & Bảo mật */}
-        <AppText variant="label" color={COLORS.danger} style={{ marginTop: 4 }}>
+        <AppText variant="label" color={COLORS.primary} style={{ marginTop: 4 }}>
           CÀI ĐẶT & BẢO MẬT
         </AppText>
 
@@ -552,7 +556,7 @@ export default function ProfileScreen() {
                     <AppText
                       variant="caption"
                       semibold={active}
-                      color={active ? COLORS.primary : COLORS.textSecondary}
+                      color={active ? '#FFFFFF' : COLORS.textSecondary}
                     >
                       {opt.label}
                     </AppText>
@@ -648,8 +652,8 @@ export default function ProfileScreen() {
 
             <TouchableOpacity onPress={handlePickAvatar} style={styles.editAvatarWrap}>
               <Avatar
-                name={editFullName || user.fullName}
-                uri={editAvatarUri || user.avatarUrl}
+                name={editFullName || profile?.fullName || user.fullName}
+                uri={editAvatarUri || profile?.avatarUrl || user.avatarUrl}
                 size={76}
                 isOfficial={isOfficer}
               />
@@ -898,30 +902,43 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.md,
-    backgroundColor: COLORS.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
+    marginHorizontal: SPACING.md,
+    marginTop: SPACING.xs,
+    marginBottom: 2,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 11,
+    backgroundColor: COLORS.primary,
+    borderRadius: 20,
+    borderWidth: 1.5,
+    borderColor: '#3B82F6',
+    ...Platform.select({
+      ios: {
+        shadowColor: '#1E3A8A',
+        shadowOffset: { width: 0, height: 5 },
+        shadowOpacity: 0.25,
+        shadowRadius: 12,
+      },
+      android: {
+        elevation: 6,
+      },
+    }),
   },
-  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: SPACING.sm },
+  headerLeft: { flexDirection: 'row', alignItems: 'center', flex: 1, gap: SPACING.sm },
   brandIconBox: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: COLORS.primaryLight,
-    borderWidth: 1,
-    borderColor: COLORS.primarySoft,
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
   bellBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: RADIUS.full,
-    backgroundColor: COLORS.warningLight,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(255, 255, 255, 0.18)',
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: 'rgba(255, 255, 255, 0.35)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -930,16 +947,27 @@ const styles = StyleSheet.create({
   vneidHeroCard: {
     borderRadius: RADIUS.xl,
     padding: SPACING.lg,
-    backgroundColor: '#B91C1C',
-    borderWidth: 1,
-    borderColor: '#EF4444',
+    backgroundColor: '#0C3B66',
+    borderWidth: 1.5,
+    borderColor: '#3B82F6',
     gap: SPACING.md,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#0C3B66',
+        shadowOffset: { width: 0, height: 6 },
+        shadowOpacity: 0.25,
+        shadowRadius: 12,
+      },
+      android: {
+        elevation: 6,
+      },
+    }),
   },
   vneidTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   vneidVerifiedPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(0,0,0,0.28)',
+    backgroundColor: 'rgba(255,255,255,0.14)',
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: RADIUS.full,
@@ -947,8 +975,8 @@ const styles = StyleSheet.create({
   qrPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(13,18,22,0.75)',
-    paddingHorizontal: 9,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: RADIUS.full,
   },
@@ -962,14 +990,14 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     backgroundColor: COLORS.primary,
     borderWidth: 2,
-    borderColor: '#B91C1C',
+    borderColor: '#0C3B66',
     alignItems: 'center',
     justifyContent: 'center',
   },
   codeTag: {
     alignSelf: 'flex-start',
     marginTop: 6,
-    backgroundColor: 'rgba(0,0,0,0.25)',
+    backgroundColor: 'rgba(255,255,255,0.16)',
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: RADIUS.sm,
@@ -977,7 +1005,7 @@ const styles = StyleSheet.create({
   addressBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(0,0,0,0.28)',
+    backgroundColor: 'rgba(255,255,255,0.14)',
     paddingHorizontal: SPACING.md,
     paddingVertical: 8,
     borderRadius: RADIUS.md,
@@ -1067,8 +1095,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
   },
   policyChipActive: {
-    backgroundColor: COLORS.primaryLight,
-    borderColor: COLORS.primary,
+    backgroundColor: '#0C3B66',
+    borderColor: '#0C3B66',
   },
 
   pwdForm: { gap: SPACING.sm, marginTop: SPACING.xs },
@@ -1086,9 +1114,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: COLORS.dangerLight,
+    backgroundColor: '#FFE4E6',
     borderWidth: 1,
-    borderColor: '#9F1239',
+    borderColor: '#FECDD3',
     paddingVertical: 13,
     borderRadius: RADIUS.lg,
   },

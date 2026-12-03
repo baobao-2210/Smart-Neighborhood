@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { API_BASE_URL, apiClient } from './apiClient';
+import { apiClient } from './apiClient';
+import { uploadLocalImages } from './feedService';
 import { AuthUser, useAuthStore } from '@/store/useAuthStore';
 
 export const USER_KEYS = {
@@ -100,37 +101,6 @@ export function useRequestAccountDeletion() {
   });
 }
 
-async function uploadAvatarUri(uri: string): Promise<string | null> {
-  if (!uri.startsWith('file://') && !uri.startsWith('content://')) {
-    return uri;
-  }
-  const token = useAuthStore.getState().accessToken;
-  const form = new FormData();
-  const filename = uri.split('/').pop() || `avatar-${Date.now()}.jpg`;
-  const match = /\.(\w+)$/.exec(filename);
-  const mimeType = match ? `image/${match[1].toLowerCase()}` : 'image/jpeg';
-
-  form.append('file', {
-    uri,
-    name: filename,
-    type: mimeType === 'image/jpg' ? 'image/jpeg' : mimeType,
-  } as any);
-
-  const res = await fetch(`${API_BASE_URL}/api/v1/upload`, {
-    method: 'POST',
-    headers: {
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: form,
-  });
-
-  if (!res.ok) return null;
-  const json = await res.json();
-  const path = json?.data?.url || json?.url;
-  if (!path) return null;
-  return path.startsWith('http') ? path : `${API_BASE_URL}${path}`;
-}
-
 export function useUpdateProfile() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -141,8 +111,11 @@ export function useUpdateProfile() {
     }) => {
       let avatarUrl: string | undefined;
       if (payload.localAvatarUri) {
-        const uploaded = await uploadAvatarUri(payload.localAvatarUri);
-        if (uploaded) avatarUrl = uploaded;
+        const [uploaded] = await uploadLocalImages([payload.localAvatarUri]);
+        if (!uploaded) {
+          throw new Error('Không thể tải ảnh đại diện lên máy chủ.');
+        }
+        avatarUrl = uploaded;
       }
 
       const body: Record<string, any> = {};
@@ -166,6 +139,8 @@ export function useUpdateProfile() {
       queryClient.invalidateQueries({ queryKey: USER_KEYS.me });
       queryClient.invalidateQueries({ queryKey: ['feed-posts'] });
       queryClient.invalidateQueries({ queryKey: ['contacts'] });
+      queryClient.invalidateQueries({ queryKey: ['conversations'] });
+      queryClient.invalidateQueries({ queryKey: ['ranking'] });
     },
   });
 }

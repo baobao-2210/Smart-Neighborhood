@@ -53,7 +53,7 @@ export class UploadController {
       }),
       limits: { fileSize: 15 * 1024 * 1024 },
       fileFilter: (_req, file, cb) => {
-        if (!ALLOWED_MIMES.has(file.mimetype)) {
+        if (!ALLOWED_MIMES.has(file.mimetype.toLowerCase())) {
           return cb(
             new BadRequestException('Chỉ hỗ trợ định dạng JPG, PNG, WEBP hoặc PDF'),
             false,
